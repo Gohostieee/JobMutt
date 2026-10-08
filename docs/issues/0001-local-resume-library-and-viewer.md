@@ -1,9 +1,16 @@
 # Local issue 0001: Local resume library, sample creation, and document viewer
 
-Status: Open; ready for implementation.
-Triage label: `ready-for-agent`.
+Status: Completed locally.
+Triage label: `done`.
 Created: 2026-10-08.
+Completed: 2026-10-08.
 Publication: Local issue only.
+
+## Completion
+
+Implemented the default local library, saved randomized fictional resumes, and an offline vector-PDF viewer using the pinned Reactive Resume contract and rendering pipeline. The user subsequently authorized implementation with `$implement`.
+
+Verification passed: 12 frontend workflow/recovery tests, 5 native repository integration tests, TypeScript and production builds, Rust formatting, and the real packaged WebView2 create/open/close/relaunch flow against isolated local files. Browser and native layout checks cover selectable text, zoom, fit width, A4/Letter/free-form pages, complete multipage content, and recoverable rendering failure. Standards and spec reviewers confirmed their findings were resolved. See the [verification record](../verification/0001-resume-library.md) for evidence, reference adaptations, and limits.
 
 ## Problem Statement
 
@@ -164,7 +171,7 @@ Use Reactive Resume's canonical ResumeData contract, save-before-navigation crea
 - Adaptation: JobMutt initially uses a list and the installed app theme. Upstream grid/list switching, thumbnails, search, tags, and other library tools are outside this milestone. Broader visual parity of the application shell is not claimed.
 - Preserve compatible schema metadata even when its editing controls are deferred. There is no template gallery or style editor in this issue; do not silently replace a saved template with a different layout.
 - Retain the upstream MIT notice when copying its source. Font, image, icon, WASM, and other dependency assets retain their own applicable notices. The inspected license is recorded in the source evidence below.
-- This is a source-informed specification, not a claim that JobMutt already implements or has passed Reactive Resume parity checks.
+- This parity boundary was defined during specification. Implementation results and qualified fixtures are recorded in the linked verification record.
 
 ## Testing Decisions
 
@@ -202,25 +209,25 @@ Use Reactive Resume's canonical ResumeData contract, save-before-navigation crea
 - Reference prior art includes library-load failure/retry tests, sample creation followed by builder navigation, safe accessible-text tests with nested rich lists and subordinate roles, and PDF text-extraction checks. Reuse these behavioral patterns at JobMutt's workflow boundary rather than copying upstream's account/server fixtures.
 - Add only the harness needed for the approved workflow boundary. Use native repository contract tests where required to exercise file behavior and browser workflow/layout checks for the visible UI. Avoid creating a large set of disconnected low-level test seams.
 - Implementation verification should include the frontend build, relevant Rust checks, the approved workflow tests, and a recorded native restart/persistence check. Report any unavailable native or visual verification explicitly.
-- No application tests have been run for this issue-writing task, and no resume feature has been implemented.
+- At specification time, no application tests had been run and no resume feature had been implemented. Subsequent implementation verification is recorded above.
 
 ## Out of Scope
 
 - Resume editing, inline rich-text editing, undo/redo, or autosave of user edits.
 - Import from JSON, PDF, Word, or another application's live resume library.
-- Export, PDF generation, printing, sharing, public resume links, or cloud sync.
+- Export, standalone PDF-generation tools, printing, sharing, public resume links, or cloud sync. Internal PDF generation for the viewer is included.
 - Rename, duplicate, delete, archive, bulk actions, search, and filtering.
 - Template-selection controls, a template gallery, a style editor, or full parity with every reference-product capability. Rendering support follows the adopted template pipeline; omitting picker controls does not authorize changing saved metadata.
 - AI assistance, job matching, cover letters, job search, subscriptions, authentication, or provider setup.
 - Migrating data from MuttJobs or another checkout without a separate instruction.
-- Initializing Git, creating a remote issue, opening a pull request, or publishing code.
-- Implementing the feature during this spec-only task.
+- Creating a remote issue, opening a pull request, or publishing code.
+- Implementing the feature during the initial spec-writing phase; the later `$implement` instruction authorized the implementation and local commits.
 
 ## Further Notes
 
 - The user's three goals are: the local resume library as the app's first screen; creation of resumes containing randomized fictional placeholders; and opening saved resumes in a proper viewer. All three belong to this one initial vertical slice.
 - The user explicitly requested a local issue. This Markdown issue is the local tracking artifact; publication to GitHub or another remote tracker is not authorized by this request.
-- The reference repository review and user confirmation of the test boundary are complete. This local issue is finalized and labeled `ready-for-agent`.
+- The reference repository review, test-boundary confirmation, implementation, and verification are complete. This local issue is labeled `done`.
 - The detailed stories and reliability criteria clarify the requested workflow. They do not expand this milestone into an editor or an import/export product.
 
 ### Reference evidence

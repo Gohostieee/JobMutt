@@ -13,6 +13,8 @@ Verified on Windows with WebView2 on 2026-10-08. The approved boundary is the li
 
 `scripts/verify-native.mjs` launches a copy of the embedded-asset debug executable with `JOBMUTT_TEST_RESUME_DIR` and a fresh `WEBVIEW2_USER_DATA_FOLDER`, closes it, and launches it again. Tests use a temporary folder, never the normal application library. Screenshots, extracted PDF text-layer content, and the detailed receipt are generated under ignored `.verification/native`.
 
+The final native run passed after all review fixes. Run Cargo tests before the Tauri build, then run the harness: Cargo's integration-test build can replace the debug executable with a development binary. The harness detects that case and reports the corrective build command.
+
 Observed outcomes:
 
 - First launch shows an empty library without creating a file. Two immediate creation clicks publish one document. The saved sample opens automatically.
@@ -53,3 +55,5 @@ Standards and spec reviews ran independently against the starter/spec baseline `
 3. P2, AC4: lexical timestamp ordering could reverse records with different fractional-second precision. Resolved by comparing validated timestamp instants at the canonical frontend boundary, retaining the ID tie-breaker; native transport order remains deterministic. A failing-then-passing repository regression covers the case.
 
 Review totals: Standards 2 findings (highest P3), all resolved; Spec 3 findings (highest P2: known incomplete layout accepted), all resolved. No scope creep was reported.
+
+Both reviewers rechecked the fixes and reported no remaining findings from their reviews. The spec reviewer independently reran all 12 frontend tests successfully.

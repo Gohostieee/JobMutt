@@ -151,6 +151,18 @@ async function launch() {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
     },
   });
+  appProcess.stdout?.on("data", (chunk) => {
+    (receipt.nativeLogs ??= []).push(String(chunk));
+  });
+  appProcess.stderr?.on("data", (chunk) => {
+    (receipt.nativeLogs ??= []).push(String(chunk));
+  });
+  appProcess.once("error", (error) => {
+    (receipt.nativeLogs ??= []).push(error.message);
+  });
+  appProcess.once("exit", (code, signal) => {
+    (receipt.nativeExits ??= []).push({ code, signal });
+  });
   receipt.pid = appProcess.pid;
   await fs.writeFile(
     path.join(output, "active-process.json"),
@@ -162,11 +174,24 @@ async function launch() {
       const targets = await (
         await fetch(`http://localhost:${port}/json/list`)
       ).json();
+      if (
+        targets.some(
+          (t) => t.type === "page" && t.url.startsWith("http://localhost:1420"),
+        )
+      )
+        throw new Error(
+          "The debug executable uses the dev server. Run tauri build --debug --no-bundle after Cargo tests, then rerun native verification.",
+        );
       target = targets.find(
         (t) => t.type === "page" && t.url.startsWith("http://tauri.localhost"),
       );
       return !!target;
-    } catch {
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.startsWith("The debug executable")
+      )
+        throw error;
       return false;
     }
   }, "native app startup");
