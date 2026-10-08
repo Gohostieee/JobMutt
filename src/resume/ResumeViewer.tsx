@@ -23,7 +23,7 @@ import "pdfjs-dist/web/pdf_viewer.css";
 import { Button } from "@/components/ui/button";
 import { readableError, type ResumeRecord } from "./repository";
 import { createResumePdf } from "./render/pdf";
-import { ResumeAccessibleText } from "./AccessibleText";
+import { ResumeAccessibleText } from "@/resume/AccessibleText";
 
 GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
@@ -117,6 +117,8 @@ export default function ResumeViewer({ record }: { record: ResumeRecord }) {
         }
         setPageCount(pdf.numPages);
         readingViewer.setDocument(pdf);
+        // PDF.js rejects this separately when page initialization fails internally.
+        void readingViewer.pagesPromise?.catch(failed);
         links.setDocument(pdf);
         resize = new ResizeObserver(() => {
           cancelAnimationFrame(frame);

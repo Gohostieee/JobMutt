@@ -70,7 +70,8 @@ function summarize(
   }
   resumes.sort(
     (a, b) =>
-      b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
+      Date.parse(b.updatedAt) - Date.parse(a.updatedAt) ||
+      a.id.localeCompare(b.id),
   );
   return { resumes, warnings: issues };
 }

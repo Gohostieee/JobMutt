@@ -51,7 +51,7 @@ See [issue 0001](docs/issues/0001-local-resume-library-and-viewer.md) and its [v
 
 ## Reference and bundled assets
 
-The schema, templates, and Forme renderer come from [Reactive Resume](https://github.com/reactive-resume/reactive-resume/tree/190825ccfabb8a0e8c77620230ec9714b4e469cb), pinned at `190825ccfabb8a0e8c77620230ec9714b4e469cb`. Source provenance, the one TypeScript compatibility patch, and the MIT notice are in `vendor/reactive-resume`. JobMutt adapts persistence to local files and randomizes fictional personas; this milestone provides a reading viewer.
+The schema, templates, and Forme renderer come from [Reactive Resume](https://github.com/reactive-resume/reactive-resume/tree/190825ccfabb8a0e8c77620230ec9714b4e469cb), pinned at `190825ccfabb8a0e8c77620230ec9714b4e469cb`. Source provenance, the TypeScript compatibility patch, the layout-defect rejection guard, and the MIT notice are in `vendor/reactive-resume`. JobMutt adapts persistence to local files and randomizes fictional personas; this milestone provides a reading viewer.
 
 IBM Plex Serif, Fira Sans Condensed, Noto Serif, Noto Sans, Noto Sans Symbols 2, and Noto Emoji are bundled with their OFL notices. `scripts/download-fonts.mjs` rebuilds these assets from the pinned upstream catalog. Standard PDF fonts remain supported. A saved font outside the bundled families produces a recoverable display error; there is no font or template picker in this milestone.
 

@@ -157,6 +157,10 @@
     {
       "file": "packages/resume/src/stylesheet/values.ts",
       "reason": "Use a mutable tuple annotation instead of as const in the border expansion map for TypeScript 6. Runtime behavior is unchanged."
+    },
+    {
+      "file": "packages/pdf/src/forme/render.ts",
+      "reason": "Reject unresolved render defect diagnostics in the existing PDF output guard so incomplete layout is reported as a recoverable viewer error."
     }
   ]
 }

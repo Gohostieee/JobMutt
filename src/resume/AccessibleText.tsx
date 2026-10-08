@@ -442,6 +442,18 @@ export function ResumeAccessibleText({ data }: ResumeAccessibleTextProps) {
   const resumeData = data;
 
   const { basics, summary, sections, customSections } = resumeData;
+  const orderedSections = [
+    ...SECTION_ORDER.map((type) => ({
+      id: type,
+      type,
+      section: sections[type],
+    })),
+    ...customSections.map((section) => ({
+      id: section.id,
+      type: section.type,
+      section,
+    })),
+  ];
   const summaryText = summary && !summary.hidden ? summary.content : "";
   const website = basics.website;
 
@@ -506,35 +518,11 @@ export function ResumeAccessibleText({ data }: ResumeAccessibleTextProps) {
         </section>
       ) : null}
 
-      {SECTION_ORDER.map((type) => {
-        const section = sections[type];
-        if (!section) return null;
-
-        return (
-          <AccessibleSection
-            key={type}
-            type={type}
-            title={
-              section.title?.trim() || getResumeSectionTitle(resumeData, type)
-            }
-            hidden={section.hidden}
-            showHeading={section.showHeading}
-            items={section.items}
-            keywordLayout={
-              "keywordLayout" in section ? section.keywordLayout : undefined
-            }
-          />
-        );
-      })}
-
-      {(customSections ?? []).map((section) => (
+      {orderedSections.map(({ id, type, section }) => (
         <AccessibleSection
-          key={section.id}
-          type={section.type}
-          title={
-            section.title?.trim() ||
-            getResumeSectionTitle(resumeData, section.id)
-          }
+          key={id}
+          type={type}
+          title={section.title?.trim() || getResumeSectionTitle(resumeData, id)}
           hidden={section.hidden}
           showHeading={section.showHeading}
           items={section.items}

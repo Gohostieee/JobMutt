@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import App from "../src/App";
+import App from "@/App";
 import {
   createBrowserRepository,
   createSampleResume,

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:net";
 
 const executable = path.resolve("src-tauri/target/debug/jobmutt.exe");
 const port = 9225;
@@ -16,7 +17,7 @@ const resumes = path.join(root, "resumes");
 const output = path.resolve(".verification/native");
 await fs.mkdir(output, { recursive: true });
 const receipt = { root, executable, checks: [], requests: [], errors: [] };
-let process, connection;
+let appProcess, connection;
 let denyFonts = false;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -141,7 +142,7 @@ class DebugConnection {
 }
 
 async function launch() {
-  process = spawn(runnable, [], {
+  appProcess = spawn(runnable, [], {
     windowsHide: true,
     env: {
       ...globalThis.process.env,
@@ -150,10 +151,10 @@ async function launch() {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
     },
   });
-  receipt.pid = process.pid;
+  receipt.pid = appProcess.pid;
   await fs.writeFile(
     path.join(output, "active-process.json"),
-    JSON.stringify({ pid: process.pid, root, executable }),
+    JSON.stringify({ pid: appProcess.pid, root, executable }),
   );
   let target;
   await until(async () => {
@@ -199,9 +200,9 @@ async function launch() {
 
 async function close() {
   connection?.socket.close();
-  if (process && process.exitCode === null) {
-    const ended = new Promise((resolve) => process.once("exit", resolve));
-    process.kill();
+  if (appProcess && appProcess.exitCode === null) {
+    const ended = new Promise((resolve) => appProcess.once("exit", resolve));
+    appProcess.kill();
     await ended;
   }
   await delay(700);
@@ -262,6 +263,14 @@ async function open(record) {
 }
 
 try {
+  // Refuse to attach to someone else's debug session on our test port.
+  await new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", () =>
+      reject(new Error(`Debug port ${port} is already in use.`)),
+    );
+    probe.listen(port, "127.0.0.1", () => probe.close(resolve));
+  });
   await launch();
   assert.equal(
     await connection.evaluate(`document.querySelector('h1').textContent`),

@@ -72,3 +72,17 @@ it("leaves corrupt records intact, lists good records, and reports missing selec
   localStorage.removeItem("jobmutt.preview.resumes.v1." + good.id);
   await expect(repository.open(good.id)).rejects.toThrow("no longer available");
 });
+
+it("sorts update instants correctly when saved timestamps have different precision", async () => {
+  const repository = createBrowserRepository(localStorage);
+  const older = createSampleResume(0),
+    newer = createSampleResume(1);
+  older.updatedAt = "2026-10-08T12:00:00Z";
+  newer.updatedAt = "2026-10-08T12:00:00.100Z";
+  await repository.create(older);
+  await repository.create(newer);
+  expect((await repository.list()).resumes.map(({ id }) => id)).toEqual([
+    newer.id,
+    older.id,
+  ]);
+});

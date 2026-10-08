@@ -46,6 +46,10 @@ export type RenderedResume = {
 
 /** A downloadable file must retain its text; preview success and downloaded fonts alone cannot prove that. */
 export function assertPdfText({ missingFonts, warnings }: Pick<RenderedResume, "missingFonts" | "warnings">) {
+	if (warnings.some((warning) => warning.startsWith("render defect:")))
+		throw new Error("The document could not be laid out completely. Please try again.", {
+			cause: "pdf-layout-defect",
+		});
 	if (missingFonts.length > 0)
 		throw new Error(`Fonts could not be loaded: ${missingFonts.join(", ")}. Retry the export.`, {
 			cause: "pdf-text-loss",

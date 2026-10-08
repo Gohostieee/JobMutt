@@ -4,7 +4,8 @@ Verified on Windows with WebView2 on 2026-10-08. The approved boundary is the li
 
 ## Automated checks
 
-- `npm test`: 9 tests pass. Real preview storage exercises creation, complete schema validation, stable content after reopening, matching titles with distinct IDs, deterministic ordering, idempotent retries, corrupt records, failed reads/saves, and a selection that disappears before opening.
+- `npm test`: 12 tests pass. Real preview storage exercises creation, complete schema validation, stable content after reopening, matching titles with distinct IDs, deterministic ordering (including different timestamp precision), idempotent retries, corrupt records, failed reads/saves, and a selection that disappears before opening.
+- Viewer fault checks use the real App, repository, schema, template conversion, and font assets with controlled external Forme/PDF.js failures. They verify that page initialization rejection and unresolved engine layout diagnostics produce recoverable errors, preserve storage, and allow retry. They are separate from the native run with the real WASM and PDF.js engines.
 - `npm run test:native`: 5 integration tests pass against temporary folders and the public Rust repository. They cover persistence across repository restart, corrupt/unsupported files, interrupted writes, reconciliation without replacement, folder failures, missing files, and traversal rejection.
 - TypeScript checks and the Vite production build pass. The debug Tauri executable builds successfully. Rust formatting passes.
 
@@ -28,7 +29,7 @@ T3 preview checks confirmed creation, return to the populated library, reload st
 
 ## Reference parity and adaptations
 
-The adopted source is Reactive Resume revision `190825ccfabb8a0e8c77620230ec9714b4e469cb`. `vendor/reactive-resume/UPSTREAM.json` lists 133 files from its schema, templates, semantic styles, Forme pipeline, font catalog, and supporting utilities. Comparison with the pinned checkout found one change: a tuple type annotation in `stylesheet/values.ts` for TypeScript 6 compatibility, with no runtime change. The MIT notice is retained. Source links and the detailed parity boundary remain in the local issue.
+The adopted source is Reactive Resume revision `190825ccfabb8a0e8c77620230ec9714b4e469cb`. `vendor/reactive-resume/UPSTREAM.json` lists 133 files from its schema, templates, semantic styles, Forme pipeline, font catalog, and supporting utilities. Two adaptations are recorded: a tuple type annotation in `stylesheet/values.ts` for TypeScript 6 compatibility, and rejection of unresolved `render defect:` diagnostics in `pdf/forme/render.ts`. The layout algorithm itself remains the upstream algorithm. The MIT notice is retained. Source links and the detailed parity boundary remain in the local issue.
 
 JobMutt changes persistence from an authenticated server to native JSON files; adapts sample creation to four coherent fictional personas; omits the sample portrait; uses the upstream Azurill/A4 typography with a green accent; and provides a reading viewer rather than an editor. Search, grid thumbnails, tags, editing, template selection, import/export, and cloud features remain outside this milestone.
 
@@ -38,4 +39,17 @@ The build reports large lazy renderer chunks; the WASM engine, PDF.js worker, an
 
 ## Review
 
-Standards and spec reviews run independently against the starter/spec baseline `23203396c290faa6a6726609823b172075fbd0ee`. Findings and their resolutions are recorded below after review.
+Standards and spec reviews ran independently against the starter/spec baseline `23203396c290faa6a6726609823b172075fbd0ee`, reviewing feature commit `83d0d05`.
+
+### Standards
+
+1. P3, documented import rule: the accessible component and App test used relative component imports instead of the README's `@/` alias. Resolved by using the aliases.
+2. P3, possible duplicated code (judgement call): built-in and custom accessible sections repeated the same title/visibility/item mapping. Resolved by constructing ordered descriptors and rendering them through one mapping.
+
+### Spec
+
+1. P2, AC21: PDF.js rejects `pagesPromise` when first-page initialization fails; the surrounding document-load promise does not receive that rejection. Resolved by observing the initialization promise, with a failing-then-passing workflow regression check.
+2. P2, viewer failure requirement: an unresolved engine placement defect was returned as a warning and could be treated as successful output. Resolved by rejecting that diagnostic before returning PDF bytes, with a workflow regression check using controlled external engine output.
+3. P2, AC4: lexical timestamp ordering could reverse records with different fractional-second precision. Resolved by comparing validated timestamp instants at the canonical frontend boundary, retaining the ID tie-breaker; native transport order remains deterministic. A failing-then-passing repository regression covers the case.
+
+Review totals: Standards 2 findings (highest P3), all resolved; Spec 3 findings (highest P2: known incomplete layout accepted), all resolved. No scope creep was reported.

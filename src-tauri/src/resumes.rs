@@ -128,9 +128,8 @@ impl ResumeRepository {
                 Err(message) => listing.warnings.push(RecordWarning { file, message }),
             }
         }
-        listing
-            .records
-            .sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
+        // The canonical TS boundary orders validated timestamp instants for the library.
+        listing.records.sort_by(|a, b| a.id.cmp(&b.id));
         listing.warnings.sort_by(|a, b| a.file.cmp(&b.file));
         Ok(listing)
     }
