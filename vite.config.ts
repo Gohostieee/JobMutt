@@ -1,17 +1,20 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { fileURLToPath, URL } from "node:url";
 import process from "node:process";
+import { aliases } from "./aliases.ts";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss()],
+  // The PDF templates are React host nodes for Forme, also imported in a Web Worker.
+  // React Refresh injects window-dependent code that cannot execute in that worker.
+  plugins: [
+    react({ exclude: [/node_modules/, /vendor\/reactive-resume/] }),
+    tailwindcss(),
+  ],
   resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
-    },
+    alias: aliases,
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

@@ -1,6 +1,8 @@
 # JobMutt
 
-A desktop starter using Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and shadcn/ui.
+A local resume library using Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and shadcn/ui.
+
+JobMutt opens to **My resumes**. **New resume** saves a coherent fictional sample, then opens it in a paginated PDF viewer with selectable text, zoom, and fit-to-width. Return to the library to open another saved document. Every launch starts on the library.
 
 ## Development
 
@@ -12,7 +14,15 @@ npm run tauri dev
 The native app requires Rust, Microsoft C++ Build Tools, and WebView2 on Windows.
 See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
-For the frontend alone, run `npm run dev`. The Rust greeting example requires the native app.
+For the frontend alone, run `npm run dev`. Browser previews use a separate localStorage library and display that distinction. The desktop app uses native local files.
+
+## Local documents
+
+The desktop library stores one versioned JSON record per resume under Tauri's application-local data directory, in `resumes` (Windows: `%LOCALAPPDATA%\com.jobmutt.app\resumes`). Stable IDs, titles, timestamps, and the complete Reactive Resume v6 payload are saved together. PDF bytes are generated locally for reading.
+
+Creation publishes a fully written file without replacing existing IDs. Retrying an uncertain save reconciles the same document. Bad records are reported and left intact; folder failures have their own retry state.
+
+For isolated development runs, debug builds accept an absolute `JOBMUTT_TEST_RESUME_DIR`. Release builds ignore this override. The native verification harness creates its own temporary folder and fresh WebView2 profile.
 
 ## Build
 
@@ -25,6 +35,26 @@ npm run tauri build
 `npm run tauri build` compiles the desktop app and creates platform installers.
 Use `npm run tauri build -- --debug --no-bundle` to compile a debug executable without installers.
 
+## Verification
+
+```powershell
+npm run typecheck
+npm test
+npm run test:native
+npm run tauri build -- --debug --no-bundle
+node scripts/verify-native.mjs
+```
+
+The last command is Windows-only. It drives a copy of the real debug executable through WebView2's debug protocol, checks create/open/close/relaunch, and inspects multipage, Letter, free-form, zoom, selectable text, and rendering recovery. It blocks external requests, saves screenshots and a receipt under ignored `.verification/native`, and closes its own test processes. Debug port 9225 must be free.
+
+See [issue 0001](docs/issues/0001-local-resume-library-and-viewer.md) and its [verification record](docs/verification/0001-resume-library.md).
+
+## Reference and bundled assets
+
+The schema, templates, and Forme renderer come from [Reactive Resume](https://github.com/reactive-resume/reactive-resume/tree/190825ccfabb8a0e8c77620230ec9714b4e469cb), pinned at `190825ccfabb8a0e8c77620230ec9714b4e469cb`. Source provenance, the one TypeScript compatibility patch, and the MIT notice are in `vendor/reactive-resume`. JobMutt adapts persistence to local files and randomizes fictional personas; this milestone provides a reading viewer.
+
+IBM Plex Serif, Fira Sans Condensed, Noto Serif, Noto Sans, Noto Sans Symbols 2, and Noto Emoji are bundled with their OFL notices. `scripts/download-fonts.mjs` rebuilds these assets from the pinned upstream catalog. Standard PDF fonts remain supported. A saved font outside the bundled families produces a recoverable display error; there is no font or template picker in this milestone.
+
 ## UI components
 
 shadcn/ui is initialized in `components.json`. Button, Card, Input, and Label are included.
@@ -35,4 +65,4 @@ npx shadcn@latest add dialog
 ```
 
 Import components using the `@/` alias. Tailwind and theme variables live in `src/index.css`.
-The starter screen is `src/App.tsx`; the Rust greeting command is `src-tauri/src/lib.rs`.
+Workflow navigation is in `src/App.tsx`, the repository boundary is in `src/resume/repository.ts`, and native persistence is in `src-tauri/src/resumes.rs`.

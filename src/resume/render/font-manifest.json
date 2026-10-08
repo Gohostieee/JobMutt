@@ -1,0 +1,51 @@
+{
+  "IBM Plex Serif": {
+    "400": "/fonts/ibm-plex-serif-11e0df41af29.ttf",
+    "500": "/fonts/ibm-plex-serif-fd3bae526e42.ttf",
+    "600": "/fonts/ibm-plex-serif-acfc18065efc.ttf",
+    "700": "/fonts/ibm-plex-serif-163ae2bfc844.ttf",
+    "400italic": "/fonts/ibm-plex-serif-01c92bc3398d.ttf",
+    "500italic": "/fonts/ibm-plex-serif-9c0fcd1b4750.ttf",
+    "600italic": "/fonts/ibm-plex-serif-b4bb3d9f7ed0.ttf",
+    "700italic": "/fonts/ibm-plex-serif-3759d91278d0.ttf"
+  },
+  "Fira Sans Condensed": {
+    "400": "/fonts/fira-sans-condensed-eaa528e060f1.ttf",
+    "500": "/fonts/fira-sans-condensed-06f5f5f7e750.ttf",
+    "600": "/fonts/fira-sans-condensed-bb67b668d5ea.ttf",
+    "700": "/fonts/fira-sans-condensed-9ea28681e9f1.ttf",
+    "400italic": "/fonts/fira-sans-condensed-2dbbcc5ea13f.ttf",
+    "500italic": "/fonts/fira-sans-condensed-a203338ae949.ttf",
+    "600italic": "/fonts/fira-sans-condensed-0f8b847be77f.ttf",
+    "700italic": "/fonts/fira-sans-condensed-e22afc02761c.ttf"
+  },
+  "Noto Serif": {
+    "400": "/fonts/noto-serif-44c5eb2c21d4.ttf",
+    "500": "/fonts/noto-serif-2b7acb09e4f4.ttf",
+    "600": "/fonts/noto-serif-2a2de5cd8764.ttf",
+    "700": "/fonts/noto-serif-cda4881cde2c.ttf",
+    "400italic": "/fonts/noto-serif-98b89f87b105.ttf",
+    "500italic": "/fonts/noto-serif-a67e0b505005.ttf",
+    "600italic": "/fonts/noto-serif-fcfa1d8081cb.ttf",
+    "700italic": "/fonts/noto-serif-a24f9227dd58.ttf"
+  },
+  "Noto Sans": {
+    "400": "/fonts/noto-sans-82c1c9a8d2d3.ttf",
+    "500": "/fonts/noto-sans-6bb923273f4c.ttf",
+    "600": "/fonts/noto-sans-1550ddcd7b8d.ttf",
+    "700": "/fonts/noto-sans-f5243cf2f3d9.ttf",
+    "400italic": "/fonts/noto-sans-c2699ae49960.ttf",
+    "500italic": "/fonts/noto-sans-35556c31e8d8.ttf",
+    "600italic": "/fonts/noto-sans-6e8c64ade235.ttf",
+    "700italic": "/fonts/noto-sans-6ed1f174ca4e.ttf"
+  },
+  "Noto Sans Symbols 2": {
+    "400": "/fonts/noto-sans-symbols-2-03a4788d0dd7.ttf"
+  },
+  "Noto Emoji": {
+    "400": "/fonts/noto-emoji-64a6b0d82a31.ttf",
+    "500": "/fonts/noto-emoji-113a0ec5fcae.ttf",
+    "600": "/fonts/noto-emoji-7745f72db412.ttf",
+    "700": "/fonts/noto-emoji-00af59900cd9.ttf"
+  }
+}

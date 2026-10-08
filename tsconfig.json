@@ -1,11 +1,22 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2023",
     "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@reactive-resume/fonts": ["./src/resume/render/fonts.ts"],
+      "@reactive-resume/schema/*": ["./vendor/reactive-resume/schema/*"],
+      "@reactive-resume/pdf/*": ["./vendor/reactive-resume/pdf/*"],
+      "@reactive-resume/resume/stylesheet/types": [
+        "./vendor/reactive-resume/resume/stylesheet/semantic-types.ts"
+      ],
+      "@reactive-resume/resume/*": ["./vendor/reactive-resume/resume/*"],
+      "@reactive-resume/utils/*": ["./vendor/reactive-resume/utils/*"],
+      "#react-pdf-renderer": [
+        "./vendor/reactive-resume/pdf/forme/primitives.tsx"
+      ]
     },
     "skipLibCheck": true,
 
