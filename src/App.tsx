@@ -20,6 +20,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { createDefaultEditService, jobLabel, type Connection, type EditJob, type EditService } from "@/resume/edit-service";
+import { EditActivity } from "@/resume/EditActivity";
 import {
   createDefaultRepository,
   createSampleResume,
@@ -38,13 +40,23 @@ type Screen =
 
 export default function App({
   repository: suppliedRepository,
-}: { repository?: ResumeRepository } = {}) {
+  editService: suppliedEditService,
+}: { repository?: ResumeRepository; editService?: EditService } = {}) {
   const [repository] = useState(
     () => suppliedRepository ?? createDefaultRepository(),
   );
   const [library, setLibrary] = useState<Library | null>(null);
+  const [editService] = useState(() => suppliedEditService ?? createDefaultEditService());
+  const [jobs, setJobs] = useState<EditJob[]>([]);
+  const [jobsError, setJobsError] = useState("");
+  const [connection, setConnection] = useState<Connection>({ status: "checking", model: null, message: "Checking Codex" });
+  const [connectionOpen, setConnectionOpen] = useState(false);
   const [libraryError, setLibraryError] = useState("");
   const [screen, setScreen] = useState<Screen>({ kind: "library" });
+  const currentScreen = useRef(screen);
+  currentScreen.current = screen;
+  const knownJobs = useRef(new Map<string, string>());
+  const jobsRequest = useRef(0);
   const [creating, setCreating] = useState(false);
   const [creationError, setCreationError] = useState("");
   const candidate = useRef<ResumeRecord | null>(null);
@@ -68,6 +80,45 @@ export default function App({
         );
     }
   }, [repository]);
+
+  const loadSavedChange = useCallback(async (id: string) => {
+    void refresh();
+    const current = currentScreen.current;
+    if (current.kind !== "viewer" || current.record.id !== id) return;
+    const request = selectionRequest.current;
+    try {
+      const record = await repository.open(id);
+      if (request === selectionRequest.current && currentScreen.current.kind === "viewer" && currentScreen.current.record.id === id)
+        setScreen({ kind: "viewer", record });
+    } catch (error) { setJobsError(readableError(error, "The saved change could not be reopened.")); }
+  }, [repository, refresh]);
+
+  const refreshJobs = useCallback(async () => {
+    const request = ++jobsRequest.current;
+    try {
+      const next = await editService.list();
+      if (request !== jobsRequest.current) return;
+      setJobs(next); setJobsError("");
+      for (const job of next) {
+        const revision = `${job.updatedAt}:${job.status}:${job.undone}`;
+        if (job.status === "succeeded" && knownJobs.current.get(job.id) !== revision) void loadSavedChange(job.resumeId);
+        knownJobs.current.set(job.id, revision);
+      }
+    } catch (error) { if (request === jobsRequest.current) setJobsError(readableError(error, "Resume changes could not be loaded.")); }
+  }, [editService, loadSavedChange]);
+  const checkConnection = useCallback(async () => {
+    setConnection({ status: "checking", model: null, message: "Checking Codex" });
+    try { setConnection(await editService.connection()); }
+    catch (error) { setConnection({ status: "error", model: null, message: readableError(error, "Codex is unavailable.") }); }
+  }, [editService]);
+  useEffect(() => { void checkConnection(); }, [checkConnection]);
+  useEffect(() => {
+    let disposed = false;
+    let timeout: ReturnType<typeof setTimeout>;
+    const poll = async () => { if (disposed) return; await refreshJobs(); if (!disposed) timeout = setTimeout(() => void poll(), 500); };
+    void poll();
+    return () => { disposed = true; jobsRequest.current++; clearTimeout(timeout); };
+  }, [refreshJobs]);
 
   useEffect(() => {
     void refresh();
@@ -167,7 +218,25 @@ export default function App({
               : "Browser preview · separate library"}
           </span>
         </div>
+        <div className="codex-control">
+          <Button size="sm" variant="outline" aria-expanded={connectionOpen} onClick={() => setConnectionOpen((open) => !open)}>
+            {connection.status === "checking" && <LoaderCircle size={14} className="animate-spin" />}
+            {connection.status === "ready" ? "Codex connected" : connection.status === "checking" ? "Checking Codex" : "Connect Codex"}
+          </Button>
+          {connectionOpen && <div className="codex-panel" role="region" aria-label="Codex connection">
+            <strong>Codex connection</strong><p role="status">{connection.message}</p>
+            <p>Selected resume text is sent to Codex when you request a change. Saved documents stay on this device.</p>
+            {connection.status === "signed_out" && <Button size="sm" onClick={async () => {
+              try { await editService.login(); setConnection({ ...connection, message: "Complete sign-in in your browser, then check connection." }); }
+              catch (error) { setConnection({ ...connection, message: readableError(error, "Sign-in could not start.") }); }
+            }}>Sign in to Codex</Button>}
+            {connection.status === "missing" && <a href="https://developers.openai.com/codex/cli" target="_blank" rel="noreferrer">Install Codex CLI</a>}
+            <Button size="sm" variant="outline" disabled={connection.status === "checking"} onClick={() => void checkConnection()}>Check connection</Button>
+            <Button size="sm" variant="ghost" onClick={() => setConnectionOpen(false)}>Close</Button>
+          </div>}
+        </div>
       </header>
+      {jobsError && <div className="jobs-error" role="alert">{jobsError}<Button size="sm" variant="ghost" onClick={() => void refreshJobs()}>Retry loading changes</Button></div>}
       {screen.kind === "library" ? (
         <main className="library-main">
           <div className="library-heading">
@@ -317,6 +386,7 @@ export default function App({
                             </span>
                           </span>
                           <span className="resume-date">
+                            {jobs.filter((job) => job.resumeId === resume.id).at(-1) && <span className="resume-job-status" role="status">{jobLabel(jobs.filter((job) => job.resumeId === resume.id).at(-1)!)}</span>}
                             {new Date(resume.updatedAt).toLocaleDateString(
                               undefined,
                               {
@@ -357,6 +427,8 @@ export default function App({
               </>
             )}
           </div>
+          {screen.kind === "viewer" && <EditActivity record={screen.record} service={editService}
+            jobs={jobs.filter((job) => job.resumeId === screen.record.id)} onChange={refreshJobs} />}
           {screen.kind === "viewer" ? (
             <Suspense
               fallback={
@@ -366,7 +438,8 @@ export default function App({
                 </div>
               }
             >
-              <ResumeViewer key={screen.record.id} record={screen.record} />
+              <ResumeViewer key={screen.record.id} record={screen.record} editService={editService} connection={connection}
+                jobs={jobs.filter((job) => job.resumeId === screen.record.id)} onJobsChanged={refreshJobs} />
             </Suspense>
           ) : screen.kind === "loading" ? (
             <div className="state-panel" role="status">

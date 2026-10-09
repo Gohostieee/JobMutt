@@ -240,3 +240,44 @@ button:disabled { cursor: default; }
   .viewer-toolbar { padding: 7px 12px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+.codex-control { position: relative; flex-shrink: 0; }
+.codex-control > button { font-size: 11px; }
+.codex-panel { position: absolute; top: calc(100% + 12px); right: 0; z-index: 80; width: min(340px, calc(100vw - 24px)); padding: 20px; background: var(--background); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 40px #173b2b24; font-size: 12px; line-height: 1.6; }
+.codex-panel strong { font-size: 14px; }
+.codex-panel p { margin: 10px 0; }
+.codex-panel button { margin: 5px 5px 0 0; }
+.jobs-error { padding: 8px 20px; background: #fff0e6; font-size: 12px; display: flex; align-items: center; justify-content: space-between; }
+.resume-job-status { display: block; color: var(--primary); font-size: 10px; font-weight: 650; margin-bottom: 4px; }
+.edit-activity { flex-shrink: 0; max-height: 145px; overflow: auto; padding: 8px 20px; background: #f5f8f1; border-bottom: 1px solid var(--border); }
+.activity-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.activity-row + .activity-row { border-top: 1px solid var(--border); }
+.activity-copy { min-width: 0; flex: 1; }
+.activity-status { display: inline-flex; gap: 7px; align-items: center; font-size: 11px; font-weight: 650; color: var(--primary); }
+.activity-target { font-size: 10px; color: var(--muted-foreground); margin-left: 12px; }
+.activity-copy > p { font-size: 11px; margin: 3px 0 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.activity-copy > p.activity-error { white-space: normal; color: #9b3c21; }
+.target-toolbar { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 11px; padding: 9px 14px; border-bottom: 1px solid var(--border); color: var(--muted-foreground); background: #f8faf4; flex-shrink: 0; }
+.target-toolbar select { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); max-width: 210px; color: var(--foreground); }
+.target-outline { position: fixed; z-index: 45; pointer-events: none; outline: 1.5px solid #477355; outline-offset: 3px; border-radius: 3px; background: #608b5710; }
+.target-selected { outline: 2px solid #235e39; background: #5b9b5820; }
+.target-pending { outline-style: dashed; }
+.target-tooltip { position: fixed; pointer-events: none; z-index: 46; background: #234932; color: #fff; border-radius: 5px; padding: 5px 8px; font-size: 10px; box-shadow: 0 3px 12px #18382820; }
+.edit-popover { position: fixed; z-index: 90; width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; border: 1px solid #b5c8a8; border-radius: 12px; padding: 16px; background: #fffef9; color: #24362a; box-shadow: 0 18px 54px #152f3433; }
+.edit-popover > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.edit-popover > header strong { display: flex; align-items: center; gap: 7px; font-size: 14px; }
+.edit-popover > header button { width: 28px; height: 28px; }
+.scope-control, .edit-popover > label:not(.codex-consent) { display: block; font-size: 10px; font-weight: 650; letter-spacing: .1px; margin: 8px 0; }
+.scope-control select { display: block; width: 100%; padding: 8px 9px; margin-top: 5px; border: 1px solid #cad4bf; border-radius: 6px; font-size: 12px; background: #f7f9f1; color: inherit; }
+.target-excerpt { font-size: 11px; line-height: 1.6; color: #64715f; max-height: 55px; overflow: auto; margin: 9px 0 13px; }
+.edit-popover textarea { resize: vertical; min-height: 72px; width: 100%; padding: 10px; border: 1px solid #b6c8a8; border-radius: 7px; font: inherit; font-size: 12px; line-height: 1.6; color: inherit; background: white; }
+.edit-popover textarea:focus-visible, .edit-popover select:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.edit-popover > footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 10px; }
+.edit-popover > footer > span { font-size: 10px; color: #77816e; }
+.codex-consent { display: flex; align-items: flex-start; gap: 8px; font-size: 10px; line-height: 1.5; margin: 10px 0; }
+.codex-consent input { margin-top: 2px; }
+.popover-note, .popover-error { font-size: 11px; line-height: 1.6; margin: 10px 0 0; }
+.popover-error { color: #9b3c21; }
+.popover-job { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; font-size: 12px; font-weight: 600; color: #31583c; }
+.popover-job > span { width: 100%; font-size: 10px; font-weight: 400; line-height: 1.5; color: #64715f; }
+@media (max-width: 560px) { .target-toolbar > span { display: none; } .activity-target { display: block; margin: 3px 0; } .device-note { display: none; } .edit-activity { padding: 6px 12px; } }

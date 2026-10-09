@@ -8,13 +8,14 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 
-const executable = path.resolve("src-tauri/target/debug/jobmutt.exe");
+const executable = path.resolve(process.env.JOBMUTT_TEST_EXECUTABLE ?? "src-tauri/target/debug/jobmutt.exe");
+const editsOnly = process.argv.includes("--edits-only");
 const port = 9225;
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "jobmutt-workflow-"));
 const runnable = path.join(root, "jobmutt-verification.exe");
 await fs.copyFile(executable, runnable);
 const resumes = path.join(root, "resumes");
-const output = path.resolve(".verification/native");
+const output = path.resolve(editsOnly ? ".verification/native-edits" : ".verification/native");
 await fs.mkdir(output, { recursive: true });
 const receipt = { root, executable, checks: [], requests: [], errors: [] };
 let appProcess, connection;
@@ -227,10 +228,13 @@ async function close() {
   connection?.socket.close();
   if (appProcess && appProcess.exitCode === null) {
     const ended = new Promise((resolve) => appProcess.once("exit", resolve));
-    appProcess.kill();
+    if (process.platform === "win32") {
+      // Only our copied, isolated app tree; leave development apps untouched.
+      await new Promise((resolve) => { const killer = spawn("taskkill", ["/PID",String(appProcess.pid),"/T","/F"],{windowsHide:true}); killer.once("exit",resolve); killer.once("error",resolve); });
+    } else appProcess.kill();
     await ended;
   }
-  await delay(700);
+  await delay(1000);
 }
 async function click(label) {
   await connection.evaluate(
@@ -287,6 +291,78 @@ async function open(record) {
   await ready();
 }
 
+async function verifyCodexEditing() {
+  await until(() => connection.evaluate(`document.body.innerText.includes('Codex connected')`), "local Codex connection", 60000);
+  await click("New resume"); await ready();
+  const first = (await invoke("list_resumes")).records[0];
+  await library(); await click("New resume"); await ready();
+  const other = (await invoke("list_resumes")).records.find(record=>record.id!==first.id);
+  await library(); await open(first);
+  const bullet = first.data.sections.experience.items[0].bullets[0];
+  await until(() => connection.evaluate(`Array.from(document.querySelectorAll('#edit-target-chooser option')).some(x => x.textContent.startsWith('Bullet 1'))`), "individual bullet geometry");
+  const options = await connection.evaluate(`Array.from(document.querySelectorAll('#edit-target-chooser option')).map(x=>x.textContent)`);
+  assert(options.some(x => x.startsWith("Experience section")));
+  assert(options.some(x => x.startsWith("Summary section")));
+  assert(options.some(x => x.startsWith("Text") && x.includes("Summary")), "Summary paragraph maps to canonical summary.content");
+  async function selectBulletWithPointer() {
+    await connection.evaluate(`getSelection().removeAllRanges(); Array.from(document.querySelectorAll('.textLayer span[role="presentation"]')).find(x=>x.textContent.includes(${JSON.stringify(bullet.slice(0,24))}))?.scrollIntoView({block:'center'})`);
+    await delay(150);
+    const box = await connection.evaluate(`(() => { const e=Array.from(document.querySelectorAll('.textLayer span[role="presentation"]')).find(x=>x.textContent.includes(${JSON.stringify(bullet.slice(0,24))})); if(!e) throw new Error('Bullet text not rendered'); const r=e.getBoundingClientRect(); return {x:r.x+Math.min(r.width/2,30),y:r.y+r.height/2}; })()`);
+    receipt.pointer = box;
+    await connection.evaluate(`(() => {const c=document.getElementById('edit-target-chooser');c.value=Array.from(c.options).find(x=>x.textContent.startsWith('Bullet 1')).value;c.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await delay(100);
+    receipt.targetGeometry = await connection.evaluate(`({outlines:Array.from(document.querySelectorAll('.target-outline')).map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};}),page:document.querySelector('.page')?.getBoundingClientRect().toJSON(),scroll:document.querySelector('.viewer-scroll')?.getBoundingClientRect().toJSON()})`);
+    await click('Close change input');
+    await connection.send("Input.dispatchMouseEvent", {type:"mouseMoved",...box});
+    await until(() => connection.evaluate(`document.querySelector('.target-tooltip')?.textContent.startsWith('Bullet 1')`), "pointer identifies bullet");
+    await connection.send("Input.dispatchMouseEvent", {type:"mousePressed",button:"left",clickCount:1,...box});
+    await connection.send("Input.dispatchMouseEvent", {type:"mouseReleased",button:"left",clickCount:1,...box});
+    await until(() => connection.evaluate(`!!document.querySelector('.edit-popover')`), "anchored instruction input");
+  }
+  await selectBulletWithPointer();
+  assert.match(await connection.evaluate(`document.querySelector('[aria-label="Edit scope"]').selectedOptions[0].textContent`), /^Bullet 1/);
+  const scopes = await connection.evaluate(`Array.from(document.querySelector('[aria-label="Edit scope"]').options).map(x=>x.textContent)`);
+  assert(scopes.some(x=>x.startsWith("Entry"))); assert(scopes.includes("Experience section"));
+  await until(() => connection.evaluate(`(() => {const r=document.querySelector('.edit-popover').getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;})()`), "popover fits 800 by 600");
+  assert.equal(await connection.evaluate(`document.activeElement.id`), "edit-instruction");
+  await capture("bullet-popover-800x600");
+  await click("Close change input");
+  await click("Zoom in"); await delay(250); await selectBulletWithPointer(); await click("Close change input");
+  await click("Fit width"); await delay(250); await selectBulletWithPointer();
+  const instruction = "Replace this bullet with exactly: Collaborated with teammates to improve accessible operations.";
+  await connection.evaluate(`(() => {const t=document.getElementById('edit-instruction');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,${JSON.stringify(instruction)});t.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.codex-consent input')?.click();})()`);
+  await delay(100); await click("Apply change");
+  await until(async()=> (await invoke("list_edit_jobs")).length===1, "durable submission");
+  await click("My resumes");
+  await until(() => connection.evaluate(`!!document.querySelector('.resume-job-status')`), "library background state");
+  await open(other);
+  await until(async () => {const job=(await invoke("list_edit_jobs"))[0];if(["failed","conflicted","interrupted"].includes(job.status))throw new Error(job.error);return job.status==="succeeded";}, "live Codex edit publication", 180000);
+  const saved = await invoke("open_resume",{id:first.id});
+  const expected = structuredClone(first.data); expected.sections.experience.items[0].bullets[0]="Collaborated with teammates to improve accessible operations.";
+  assert.deepEqual(saved.data,expected);
+  assert.equal(await connection.evaluate(`document.querySelector('.document-title, .document-heading h1').textContent`),other.name,"Off-page completion preserves the unrelated open resume");
+  await library();
+  await open(saved);
+  await until(() => connection.evaluate(`document.querySelector('.pdfViewer').textContent.includes('Collaborated with teammates')`), "saved result displayed in PDF");
+  await capture("completed-edit-800x600");
+  await close(); await launch(); await open(saved);
+  assert.equal((await invoke("list_edit_jobs"))[0].status,"succeeded");
+  await click("Undo change");
+  await until(async()=>JSON.stringify((await invoke("open_resume",{id:first.id})).data)===JSON.stringify(first.data), "checked undo persisted");
+  assert.equal((await invoke("list_edit_jobs"))[0].undone,true);
+  const current = await invoke("open_resume",{id:first.id});
+  await invoke("submit_edit",{request:{id:randomUUID(),previous:current,target:{sectionId:"experience",itemId:current.data.sections.experience.items[0].id,bullet:0},instruction:"Rewrite this bullet as a detailed 250-word single plain-text paragraph using only existing information. Do not add facts."}});
+  let active;
+  await until(async()=>{active=(await invoke("list_edit_jobs")).at(-1);return !!active.providerTurnId||["succeeded","failed"].includes(active.status);},"actual Codex turn started",60000);
+  assert.equal(active.status,"running","Cancellation check reaches a live active turn");
+  assert.equal((await invoke("cancel_edit",{id:active.id})).status,"cancelled");
+  await delay(1500);
+  assert.deepEqual((await invoke("open_resume",{id:first.id})).data,first.data);
+  assert.equal((await invoke("list_edit_jobs")).at(-1).status,"cancelled");
+  receipt.checks.push("Actual native Codex turn cancellation prevents publication; background completion leaves an unrelated open resume unchanged");
+  receipt.checks.push("Native Codex connection; pointer bullet targeting at default zoom, zoom in and fit width; entry/section escalation; keyboard focus; popover fits 800x600; live edit continues across library/viewer navigation; exact scoped saved result and regenerated PDF; executable restart recovers receipt; checked undo");
+}
+
 try {
   // Refuse to attach to someone else's debug session on our test port.
   await new Promise((resolve, reject) => {
@@ -297,6 +373,9 @@ try {
     probe.listen(port, "127.0.0.1", () => probe.close(resolve));
   });
   await launch();
+  if (editsOnly) {
+    await verifyCodexEditing();
+  } else {
   assert.equal(
     await connection.evaluate(`document.querySelector('h1').textContent`),
     "My resumes",
@@ -551,6 +630,7 @@ try {
     [],
   );
   assert.deepEqual(receipt.errors, []);
+  }
   receipt.status = "passed";
 } catch (error) {
   receipt.status = "failed";

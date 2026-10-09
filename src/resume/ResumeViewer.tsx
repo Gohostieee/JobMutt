@@ -24,13 +24,20 @@ import { Button } from "@/components/ui/button";
 import { readableError, type ResumeRecord } from "./repository";
 import { createResumePdf } from "./render/pdf";
 import { ResumeAccessibleText } from "@/resume/AccessibleText";
+import type { PageMap } from "@reactive-resume/pdf/page-map";
+import { TargetEditing } from "./TargetEditing";
+import { createDefaultEditService, type EditService, type EditJob, type Connection } from "./edit-service";
 
 GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
   import.meta.url,
 ).toString();
 
-export default function ResumeViewer({ record }: { record: ResumeRecord }) {
+export default function ResumeViewer({ record, editService, connection, jobs = [], onJobsChanged = async () => {} }: {
+  record: ResumeRecord; editService?: EditService; connection?: Connection; jobs?: EditJob[]; onJobsChanged?: () => Promise<void>;
+}) {
+  const [fallbackService] = useState(createDefaultEditService);
+  const [pageMap, setPageMap] = useState<PageMap>({ pages: [], nodes: [] });
   const container = useRef<HTMLDivElement>(null),
     pages = useRef<HTMLDivElement>(null);
   const viewer = useRef<PDFViewer | null>(null);
@@ -70,6 +77,7 @@ export default function ResumeViewer({ record }: { record: ResumeRecord }) {
     links.setViewer(readingViewer);
     viewer.current = readingViewer;
     setReady(false);
+    setPageMap({ pages: [], nodes: [] });
     setError("");
     setPageCount(0);
     setPage(1);
@@ -104,7 +112,7 @@ export default function ResumeViewer({ record }: { record: ResumeRecord }) {
       if (!cancellation.signal.aborted) setScale(Math.round(next * 100));
     });
     void createResumePdf(record.data, cancellation.signal)
-      .then(async (file) => {
+      .then(async ({ file, pageMap }) => {
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (cancellation.signal.aborted) return;
         loading = getDocument({
@@ -116,6 +124,7 @@ export default function ResumeViewer({ record }: { record: ResumeRecord }) {
           return;
         }
         setPageCount(pdf.numPages);
+        setPageMap(pageMap);
         readingViewer.setDocument(pdf);
         // PDF.js rejects this separately when page initialization fails internally.
         void readingViewer.pagesPromise?.catch(failed);
@@ -152,6 +161,9 @@ export default function ResumeViewer({ record }: { record: ResumeRecord }) {
   }
   return (
     <section className="resume-viewer" aria-label="Resume viewer">
+      <TargetEditing record={record} pageMap={pageMap} container={container} enabled={ready && !error}
+        service={editService ?? fallbackService} connection={connection ?? { status: "preview", model: null, message: "Open the desktop app to use Codex." }}
+        jobs={jobs} onJobsChanged={onJobsChanged} viewport={(index) => viewer.current?.getPageView?.(index)?.viewport} />
       <div className="viewer-toolbar">
         <div className="page-controls">
           <Button

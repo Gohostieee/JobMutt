@@ -150,6 +150,7 @@ export const Text = ({
 	return (
 		<PdfText
 			{...props}
+			data-resume-node={resolvedNodeKey}
 			{...resolvedPdfTextProps(resolved)}
 			style={composeStyles(textStyle, asStyleInput(style), resolved.style, safeTextStyle)}
 		/>
@@ -179,6 +180,7 @@ export const Heading = ({
 	return (
 		<PdfText
 			{...props}
+			data-resume-node={resolvedNodeKey}
 			{...resolvedPdfTextProps(resolved)}
 			style={composeStyles(headingStyle, asStyleInput(style), resolved.style, safeTextStyle)}
 		/>
@@ -208,6 +210,7 @@ export const Link = ({
 	return (
 		<PdfLink
 			{...props}
+			data-resume-node={resolvedNodeKey}
 			{...resolvedPdfTextProps(resolved)}
 			style={composeStyles(
 				composeLinkStyles({ hideUnderline: metadata.page.hideLinkUnderline }, linkStyle, asStyleInput(style)),

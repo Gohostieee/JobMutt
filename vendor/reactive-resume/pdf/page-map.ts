@@ -15,7 +15,8 @@ export const RESUME_NODE_PROP = "data-resume-node";
 export type PageMapTarget =
 	| { kind: "header" }
 	| { kind: "section"; sectionId: string }
-	| { kind: "item"; sectionId: string; itemId: string };
+	| { kind: "item"; sectionId: string; itemId: string; roleId?: string }
+	| { kind: "field"; sectionId: string; itemId?: string; roleId?: string; field: string; richPath?: number[] };
 
 export type PageMapNode = PageMapTarget & {
 	key: string;
@@ -52,6 +53,16 @@ export const parseResumeNodeKey = (key: string): PageMapTarget | undefined => {
 	const last = segments.at(-1);
 	if (!last) return;
 	if (last === "header") return { kind: "header" };
+	if (segments.includes("header")) {
+		if (["name", "headline"].includes(last)) return { kind: "field", sectionId: "basics", field: last };
+		const contact = segments.find((segment) => segment.startsWith("contact-") && segment !== "contact-list");
+		if (contact?.startsWith("contact-custom~")) {
+			return { kind: "field", sectionId: "basics", itemId: decode(contact.slice("contact-custom~".length)), field: "text" };
+		}
+		if (contact && ["email", "phone", "location", "website"].includes(contact.slice(8))) {
+			return { kind: "field", sectionId: "basics", field: contact.slice(8) };
+		}
+	}
 
 	const sectionSegment = segments.find(
 		(segment) => segment.startsWith("section-") && segment !== "section-items" && segment !== "section-heading",
@@ -62,8 +73,21 @@ export const parseResumeNodeKey = (key: string): PageMapTarget | undefined => {
 	const sectionId = decode(sectionSegment.slice("section-".length)).replace(/^(main|sidebar):/, "");
 
 	if (last === sectionSegment) return { kind: "section", sectionId };
-	if (last.startsWith("item-") && segments.at(-2) === "section-items") {
-		return { kind: "item", sectionId, itemId: decode(last.slice("item-".length)) };
+	const items = segments.filter((segment) => segment.startsWith("item-") && segment !== "item-header");
+	const itemId = items[0] ? decode(items[0].slice(5)) : undefined;
+	const roleId = items[1] ? decode(items[1].slice(5)) : undefined;
+	if (last.startsWith("item-") && last !== "item-header" && itemId) return { kind: "item", sectionId, itemId, roleId };
+	if (last === "section-heading") return { kind: "field", sectionId, field: "title" };
+	const fieldSegment = segments.find((segment) => segment.startsWith("field-"));
+	if (fieldSegment) {
+		const field = decode(fieldSegment.slice(6));
+		const rich = segments.findIndex((segment) => segment.startsWith("rich-text-"));
+		const richPath = rich >= 0 ? segments.slice(rich + 1)
+			.filter((segment) => segment !== "list-item-content-0")
+			.map((segment) => Number(segment.match(/-(\d+)$/)?.[1])) : [];
+		if (last === fieldSegment || rich >= 0 && /^(paragraph|list-item|rich-heading|blockquote)-\d+$/.test(last)) {
+			return { kind: "field", sectionId, itemId, roleId, field, ...(richPath.length && richPath.every(Number.isFinite) ? { richPath } : {}) };
+		}
 	}
 };
 

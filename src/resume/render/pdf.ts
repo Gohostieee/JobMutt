@@ -1,8 +1,10 @@
 import type { ResumeData } from "@reactive-resume/schema/resume/data";
+import type { PageMap } from "@reactive-resume/pdf/page-map";
+export type ResumePdf = { file: Blob; pageMap: PageMap };
 export function createResumePdf(
   data: ResumeData,
   signal: AbortSignal,
-): Promise<Blob> {
+): Promise<ResumePdf> {
   return new Promise((resolve, reject) => {
     let worker: Worker;
     const abort = () => {
@@ -20,13 +22,17 @@ export function createResumePdf(
     const fallback = () => {
       dispose();
       import("@reactive-resume/pdf/browser")
-        .then(({ createResumePdfBlob }) => createResumePdfBlob({ data }))
-        .then((file) => {
+        .then(async ({ createResumePdfBlob }) => {
+          let pageMap: PageMap = { pages: [], nodes: [] };
+          const file = await createResumePdfBlob({ data, onPageMap: (map) => { pageMap = map; } });
+          return { file, pageMap };
+        })
+        .then((result) => {
           if (signal.aborted)
             reject(
               new DOMException("Resume viewing was cancelled.", "AbortError"),
             );
-          else resolve(file);
+          else resolve(result);
         }, reject);
     };
     try {
@@ -41,9 +47,9 @@ export function createResumePdf(
     signal.addEventListener("abort", abort, { once: true });
     worker.onmessage = ({
       data: result,
-    }: MessageEvent<{ file?: Blob; error?: string }>) => {
+    }: MessageEvent<{ file?: Blob; pageMap?: PageMap; error?: string }>) => {
       dispose();
-      if (result.file) resolve(result.file);
+      if (result.file) resolve({ file: result.file, pageMap: result.pageMap ?? { pages: [], nodes: [] } });
       else
         reject(new Error(result.error ?? "The resume could not be rendered."));
     };

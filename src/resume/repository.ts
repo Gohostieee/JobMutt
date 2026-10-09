@@ -85,6 +85,11 @@ export function createNativeRepository(): ResumeRepository {
     if (envelope.parse(value).version === 1) {
       return readRecord(await invoke("migrate_resume", { record, previous: value }));
     }
+    // A displayed snapshot must equal native storage. Canonical read transforms
+    // (dates, trimmed bullets, defaults) otherwise create false edit conflicts.
+    const ordered = (input: unknown) => JSON.stringify(input, (_key, child) => child && typeof child === "object" && !Array.isArray(child)
+      ? Object.fromEntries(Object.entries(child).sort(([left], [right]) => left.localeCompare(right))) : child);
+    if (ordered(record) !== ordered(value)) return readRecord(await invoke("save_resume", { record, previous: value }));
     return record;
   };
   return {

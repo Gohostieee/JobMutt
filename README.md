@@ -16,6 +16,16 @@ See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 For the frontend alone, run `npm run dev`. Browser previews use a separate localStorage library and display that distinction. The desktop app uses native local files.
 
+## Codex resume editing
+
+Install and sign in to the [Codex CLI](https://developers.openai.com/codex/cli), then open the desktop app. **Codex connected** confirms the local executable and account. **Connect Codex** provides installation, sign-in, and connection checks. An absolute `.exe` path can be supplied through `JOBMUTT_CODEX_EXECUTABLE` for a nonstandard installation.
+
+Hover and click a bullet, field, entry, or section in the resume, type an instruction, and choose **Apply change**. The scope dropdown selects the enclosing entry or section; the target chooser provides keyboard access. Resume changes continue while you visit the library or open another document. Activity shows queued, generation, validation, and saving states, with Cancel, Retry, and checked Undo.
+
+Rust owns the Codex app-server subprocess and durable job records. Only validated, scoped results are saved. Existing Codex credentials remain managed by Codex. Browser previews explain that live editing requires the desktop app. See the [integration research](docs/research/codex-programmatic-integration.md), [local issue](docs/issues/0003-codex-targeted-resume-edits.md), and [verification record](docs/verification/0003-codex-targeted-edits.md).
+
+Short/long date rewrites using a non-Gregorian calendar require the guided editor; other text and supported date formats remain available. Closing the native app interrupts active inference. Reopening recovers job history and queued work; interrupted requests require an explicit retry.
+
 ## Local documents
 
 The desktop library stores one versioned JSON record per resume under Tauri's application-local data directory, in `resumes` (Windows: `%LOCALAPPDATA%\com.jobmutt.app\resumes`). Stable IDs, titles, timestamps, and the complete Reactive Resume v6 payload are saved together. PDF bytes are generated locally for reading.

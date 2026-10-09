@@ -4,13 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "dev": "npm run schema:edits && vite",
+    "build": "npm run schema:edits && tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:native": "cargo test --manifest-path src-tauri/Cargo.toml"
+    "test:native": "npm run schema:edits && cargo test --manifest-path src-tauri/Cargo.toml",
+    "schema:edits": "tsx scripts/generate-edit-schema.ts"
   },
   "dependencies": {
     "@bramus/specificity": "^2.4.3",
@@ -50,6 +51,7 @@
     "@vitejs/plugin-react": "^6.0.2",
     "happy-dom": "^20.14.5",
     "tailwindcss": "^4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vite": "^8.0.16",
     "vitest": "^5.0.3"
