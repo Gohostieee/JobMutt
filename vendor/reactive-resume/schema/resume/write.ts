@@ -2,11 +2,16 @@ import type { ResumeData } from "./data";
 import z from "zod";
 import { resumeDataSchema } from "./data";
 import { createResumeDataJsonSchema } from "./json-schema";
+import { experienceEntries } from "./bullets";
 
 const publishedInputSchema = z.fromJSONSchema(createResumeDataJsonSchema());
 
 /** Validate submitted values before tolerant read-time fallbacks can replace them. */
 export const writableResumeDataSchema = z.transform<z.input<typeof resumeDataSchema>, ResumeData>((input, ctx) => {
+	if (experienceEntries(input).some((entry) => "description" in entry)) {
+		ctx.addIssue({ code: "custom", message: "Position bodies must use bullets, not a free-form description." });
+		return z.NEVER;
+	}
 	// Keep canonical diagnostics and migrations, including historical stylesheet metadata.
 	const canonical = resumeDataSchema.safeParse(input);
 	if (!canonical.success) {

@@ -24,6 +24,24 @@ fn create_resume(
     repository.create(record)
 }
 
+#[tauri::command]
+fn save_resume(
+    record: ResumeRecord,
+    previous: ResumeRecord,
+    repository: State<'_, ResumeRepository>,
+) -> Result<ResumeRecord, String> {
+    repository.save(record, previous, false)
+}
+
+#[tauri::command]
+fn migrate_resume(
+    record: ResumeRecord,
+    previous: ResumeRecord,
+    repository: State<'_, ResumeRepository>,
+) -> Result<ResumeRecord, String> {
+    repository.save(record, previous, true)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -47,7 +65,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_resumes,
             open_resume,
-            create_resume
+            create_resume,
+            save_resume,
+            migrate_resume
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

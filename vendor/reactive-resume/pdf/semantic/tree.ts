@@ -1,3 +1,4 @@
+import { bulletsToHtml } from "@reactive-resume/schema/resume/bullets";
 import type { StandardFieldRole } from "./binding-inventory";
 import type {
 	TemplateSemanticChildSelector,
@@ -301,7 +302,9 @@ const buildItem = ({
 			parentKey: parent,
 			type,
 			name,
-			value: item[name],
+			value: name === "description" && (type === "experience" || type === "experience-role")
+				? bulletsToHtml(item.bullets as string[])
+				: item[name],
 			direction,
 			structuredLink: type !== "profiles" && website?.inlineLink === true && name === headerFieldNames[0],
 		});

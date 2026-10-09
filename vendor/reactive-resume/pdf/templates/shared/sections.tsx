@@ -1,3 +1,4 @@
+import { bulletsToHtml } from "@reactive-resume/schema/resume/bullets";
 import type { IconName } from "../../forme/icons";
 import type { Style } from "../../forme/style-types";
 import type { CombinedTextName } from "../../semantic/node-keys";
@@ -850,7 +851,7 @@ const ExperienceItemContent = ({ item, header, splitRowStyle, alignEndStyle }: E
 							</Text>
 						</View>
 					</SectionItemHeader>
-					<RichText semanticField="description">{role.description}</RichText>
+					<RichText semanticField="description">{bulletsToHtml(role.bullets)}</RichText>
 				</Div>
 			</SemanticItemNodeKeyProvider>
 		),
@@ -866,7 +867,7 @@ const ExperienceItemContent = ({ item, header, splitRowStyle, alignEndStyle }: E
 						nodeKey: descriptionNodeKey,
 						value: (
 							<Fragment key={descriptionNodeKey}>
-								<RichText semanticField="description">{item.description}</RichText>
+								<RichText semanticField="description">{bulletsToHtml(item.bullets)}</RichText>
 							</Fragment>
 						),
 					},

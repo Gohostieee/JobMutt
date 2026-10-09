@@ -163,6 +163,7 @@ type ItemBodyProps = {
   primary?: string;
   details?: string;
   description?: string;
+  bullets?: string[];
   website?: ItemWebsite;
 };
 
@@ -172,6 +173,7 @@ function ItemBody({
   primary,
   details,
   description,
+  bullets,
   website,
 }: ItemBodyProps) {
   const header = joinInline(primary, details);
@@ -189,6 +191,7 @@ function ItemBody({
       ) : null}
       {header ? <p>{header}</p> : null}
       {description ? <RichText html={description} /> : null}
+      {bullets?.length ? <ul>{bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}</ul> : null}
       {websiteUrl ? (
         <a tabIndex={-1} href={websiteUrl}>
           {website?.label?.trim() || websiteUrl}
@@ -217,7 +220,7 @@ function renderItem(
                 : joinInline(it.position, it.company)
             }
             details={joinInline(it.location, it.period)}
-            description={it.description}
+            bullets={it.bullets}
             website={it.website}
           />
           {roles.length > 0 ? (
@@ -228,7 +231,7 @@ function renderItem(
                     heading={role.position}
                     headingLevel={it.company.trim() ? 4 : 3}
                     details={role.period}
-                    description={role.description}
+                    bullets={role.bullets}
                   />
                 </li>
               ))}

@@ -3,7 +3,7 @@ use std::fs;
 
 fn sample(id: &str, name: &str) -> ResumeRecord {
     ResumeRecord {
-        version: 1,
+        version: 2,
         id: id.into(),
         name: name.into(),
         created_at: "2026-10-08T12:00:00.000Z".into(),
@@ -96,4 +96,61 @@ fn resumes_can_be_created_opened_and_reopened_after_restart() {
     assert_eq!(restarted.list().unwrap().records.len(), 2);
     assert_eq!(restarted.open(&first.id).unwrap(), first);
     assert_eq!(restarted.open(&second.id).unwrap(), second);
+}
+
+#[test]
+fn legacy_migration_preserves_original_bytes_and_reopens_after_restart() {
+    let isolated = tempfile::tempdir().unwrap();
+    let repository = ResumeRepository::new(isolated.path().into());
+    let converted = sample("00000000-0000-4000-8000-000000000001", "Resume");
+    let mut legacy = converted.clone();
+    legacy.version = 1;
+    legacy.data =
+        serde_json::from_str(include_str!("../../tests/fixtures/legacy-sample.json")).unwrap();
+    let bytes = serde_json::to_vec_pretty(&legacy).unwrap();
+    let path = isolated.path().join(format!("{}.json", legacy.id));
+    fs::write(&path, &bytes).unwrap();
+    assert_eq!(repository.open(&legacy.id).unwrap(), legacy);
+    assert_eq!(
+        repository
+            .save(converted.clone(), legacy.clone(), true)
+            .unwrap(),
+        converted
+    );
+    let backup = isolated
+        .path()
+        .join("backups-v1")
+        .join(format!("{}.json", legacy.id));
+    assert_eq!(fs::read(&backup).unwrap(), bytes);
+    assert_eq!(
+        repository.save(converted.clone(), legacy, true).unwrap(),
+        converted
+    );
+    let restarted = ResumeRepository::new(isolated.path().into());
+    assert_eq!(restarted.open(&converted.id).unwrap(), converted);
+    assert_eq!(restarted.list().unwrap().records.len(), 1);
+}
+
+#[test]
+fn save_rejects_stale_edits_and_legacy_bodies_without_replacing_saved_content() {
+    let isolated = tempfile::tempdir().unwrap();
+    let repository = ResumeRepository::new(isolated.path().into());
+    let original = sample("00000000-0000-4000-8000-000000000001", "Resume");
+    repository.create(original.clone()).unwrap();
+    let mut updated = original.clone();
+    updated.name = "Updated".into();
+    repository
+        .save(updated.clone(), original.clone(), false)
+        .unwrap();
+    let mut stale = original.clone();
+    stale.name = "Stale".into();
+    assert!(repository
+        .save(stale, original, false)
+        .unwrap_err()
+        .contains("changed elsewhere"));
+    let mut invalid = updated.clone();
+    invalid.data["sections"]["experience"]["items"][0]["description"] =
+        serde_json::json!("Free text");
+    assert!(repository.save(invalid, updated.clone(), false).is_err());
+    assert_eq!(repository.open(&updated.id).unwrap(), updated);
 }

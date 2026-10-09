@@ -2,6 +2,7 @@ import z from "zod";
 import { templateSchema } from "../templates";
 import { dateFormatSchema, resumeDatesSchema, syncResumeDates, upgradeResumeDates } from "./dates";
 import { semanticStylesheetSchema } from "./stylesheet";
+import { bulletsSchema, upgradeExperienceBullets } from "./bullets";
 
 const iconSchema = z
 	.string()
@@ -185,7 +186,7 @@ const roleItemSchema = z.object({
 			"The period of time this role was held, as text. Written from `dates` on every save; write `dates` instead.",
 		),
 	dates: resumeDatesSchema.optional(),
-	description: z.string().describe("The description of this specific role. This should be a HTML-formatted string."),
+	bullets: bulletsSchema,
 });
 
 export type RoleItem = z.infer<typeof roleItemSchema>;
@@ -207,10 +208,10 @@ export const experienceItemSchema = baseItemSchema.extend({
 		),
 	dates: resumeDatesSchema.optional(),
 	website: itemWebsiteSchema.describe("The website of the company or organization, if any."),
-	description: z.string().describe("The description of the experience. This should be a HTML-formatted string."),
+	bullets: bulletsSchema,
 	roles: z
 		.array(roleItemSchema)
-		.catch([])
+		.default([])
 		.describe("List of individual roles held at this company to show career progression."),
 });
 
@@ -781,7 +782,7 @@ export const resumeDataSchema = z.looseObject({
 export type ResumeData = z.infer<typeof resumeDataSchema>;
 
 export const parseResumeData = (data: unknown): ResumeData => {
-	const parsed = resumeDataSchema.parse(data);
+	const parsed = resumeDataSchema.parse(upgradeExperienceBullets(data));
 	parsed.summary.showHeading ??= true;
 	for (const section of Object.values(parsed.sections)) section.showHeading ??= true;
 	for (const section of parsed.customSections) section.showHeading ??= true;
