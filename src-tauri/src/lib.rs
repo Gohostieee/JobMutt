@@ -1,6 +1,7 @@
 pub mod codex;
 pub mod edit_jobs;
 pub mod edit_targets;
+pub mod profile;
 pub mod resumes;
 
 use codex::{CodexGenerator, Connection, Generator};
@@ -11,6 +12,28 @@ use tauri::{Manager, State};
 
 struct JobsState(Result<Arc<EditJobService>, String>);
 struct CodexState(Arc<dyn Generator>);
+
+#[tauri::command]
+async fn load_profile(
+    repository: State<'_, Arc<profile::ProfileRepository>>,
+) -> Result<Option<profile::ProfileRecord>, String> {
+    let repository = repository.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || repository.load())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn save_profile(
+    candidate: profile::ProfileRecord,
+    previous: Option<profile::ProfileRecord>,
+    repository: State<'_, Arc<profile::ProfileRepository>>,
+) -> Result<profile::ProfileRecord, String> {
+    let repository = repository.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || repository.save(candidate, previous))
+        .await
+        .map_err(|error| error.to_string())?
+}
 
 #[tauri::command]
 async fn codex_connection(generator: State<'_, CodexState>) -> Result<Connection, String> {
@@ -99,6 +122,19 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            let profile_root = app.path().app_local_data_dir()?.join("profile");
+            #[cfg(debug_assertions)]
+            let profile_root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_PROFILE_DIR")
+            {
+                let isolated = std::path::PathBuf::from(isolated);
+                if !isolated.is_absolute() {
+                    return Err("The test Profile directory must be absolute.".into());
+                }
+                isolated
+            } else {
+                profile_root
+            };
+            app.manage(Arc::new(profile::ProfileRepository::new(profile_root)));
             let root = app.path().app_local_data_dir()?.join("resumes");
             // Integration runs opt into isolated storage at startup; release builds ignore overrides.
             #[cfg(debug_assertions)]
@@ -136,6 +172,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            load_profile,
+            save_profile,
             list_resumes,
             open_resume,
             create_resume,

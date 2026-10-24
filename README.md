@@ -4,6 +4,16 @@ A local resume library using Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, a
 
 JobMutt opens to **My resumes**. **New resume** saves a coherent fictional sample, then opens it in a paginated PDF viewer with selectable text, zoom, and fit-to-width. Return to the library to open another saved document. Every launch starts on the library.
 
+## Profile
+
+Open **Profile** from My resumes to maintain reusable career information. Start with blank personal details, then add work experience, education, projects, portfolio links, skills, or other resume sections. Typed custom sections reuse the same controls. Experiences and additional roles use individual, ordered bullet inputs with add, move, remove, undo, and list paste.
+
+**Save profile** saves all sections together. **Discard changes** restores the saved version, and leaving with edits offers save, discard, or keep editing. Incomplete profiles are allowed. Photograph bytes are embedded with the Profile so they remain available offline. Saved resumes stay independent.
+
+Native storage is %LOCALAPPDATA%\com.jobmutt.app\profile\profile.json; browser previews use their separate Profile namespace. Debug builds accept an absolute JOBMUTT_TEST_PROFILE_DIR for isolated verification. Browser saves require a current browser with Web Locks support to coordinate concurrent tabs.
+
+See [issue 0004](docs/issues/0004-modular-career-profile.md) and the [Profile verification record](docs/verification/0004-modular-profile.md).
+
 ## Development
 
 ```powershell
@@ -53,9 +63,12 @@ npm test
 npm run test:native
 npm run tauri build -- --debug --no-bundle
 node scripts/verify-native.mjs
+node scripts/verify-native.mjs --profile-only
 ```
 
-The last command is Windows-only. It drives a copy of the real debug executable through WebView2's debug protocol, checks create/open/close/relaunch, and inspects multipage, Letter, free-form, zoom, selectable text, and rendering recovery. It blocks external requests, saves screenshots and a receipt under ignored `.verification/native`, and closes its own test processes. Debug port 9225 must be free. Run native tests before the Tauri build: Cargo's integration-test build can replace the debug executable with a development binary.
+The native harness is Windows-only. Its default journey drives a copy of the real debug executable through WebView2's debug protocol, checks create/open/close/relaunch, and inspects multipage, Letter, free-form, zoom, selectable text, and rendering recovery. It blocks external requests, saves screenshots and a receipt under ignored `.verification/native`, and closes its own test processes. Debug port 9225 must be free. Run native tests before the Tauri build: Cargo's integration-test build can replace the debug executable with a development binary.
+
+The Profile journey uses an independently isolated Profile directory, checks editing and normal desktop close/relaunch, and covers photographs, keyboard focus, responsive layouts, long profiles, and browser save coordination. Its screenshots and receipt are saved under .verification/native-profile.
 
 See [issue 0001](docs/issues/0001-local-resume-library-and-viewer.md) and its [verification record](docs/verification/0001-resume-library.md).
 

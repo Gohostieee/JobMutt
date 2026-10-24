@@ -7,15 +7,17 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
+import { verifyProfile } from "./verify-profile.mjs";
 
 const executable = path.resolve(process.env.JOBMUTT_TEST_EXECUTABLE ?? "src-tauri/target/debug/jobmutt.exe");
 const editsOnly = process.argv.includes("--edits-only");
+const profileOnly = process.argv.includes("--profile-only");
 const port = 9225;
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "jobmutt-workflow-"));
 const runnable = path.join(root, "jobmutt-verification.exe");
 await fs.copyFile(executable, runnable);
 const resumes = path.join(root, "resumes");
-const output = path.resolve(editsOnly ? ".verification/native-edits" : ".verification/native");
+const output = path.resolve(profileOnly ? ".verification/native-profile" : editsOnly ? ".verification/native-edits" : ".verification/native");
 await fs.mkdir(output, { recursive: true });
 const receipt = { root, executable, checks: [], requests: [], errors: [] };
 let appProcess, connection;
@@ -148,6 +150,7 @@ async function launch() {
     env: {
       ...globalThis.process.env,
       JOBMUTT_TEST_RESUME_DIR: resumes,
+      JOBMUTT_TEST_PROFILE_DIR: path.join(root, "profile"),
       WEBVIEW2_USER_DATA_FOLDER: path.join(root, "webview"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
     },
@@ -175,6 +178,7 @@ async function launch() {
       const targets = await (
         await fetch(`http://localhost:${port}/json/list`)
       ).json();
+      receipt.lastTargets = targets.map(({type,url}) => ({type,url}));
       if (
         targets.some(
           (t) => t.type === "page" && t.url.startsWith("http://localhost:1420"),
@@ -195,13 +199,16 @@ async function launch() {
         throw error;
       return false;
     }
-  }, "native app startup");
+  }, "native app startup", 90000);
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
   });
   connection = new DebugConnection(socket);
+  // A target can advertise its URL before the initial navigation commits.
+  // Reloading that empty document races WebView2 startup on a cold machine.
+  await until(() => connection.evaluate("document.readyState === 'complete' && !!document.getElementById('root')"), "native initial document", 60000);
   await connection.configure();
   await connection.send("Target.setAutoAttach", {
     autoAttach: true,
@@ -224,7 +231,11 @@ async function launch() {
   );
 }
 
-async function close() {
+async function close(graceful = false) {
+  if (graceful && appProcess && appProcess.exitCode === null) {
+    await connection.evaluate("void window.__TAURI_INTERNALS__.invoke('plugin:window|close', {label:'main'})");
+    await until(() => appProcess.exitCode !== null, "normal native window close");
+  }
   connection?.socket.close();
   if (appProcess && appProcess.exitCode === null) {
     const ended = new Promise((resolve) => appProcess.once("exit", resolve));
@@ -234,6 +245,10 @@ async function close() {
     } else appProcess.kill();
     await ended;
   }
+  await until(async () => {
+    try { await fetch("http://localhost:" + port + "/json/list", {signal: AbortSignal.timeout(500)}); return false; }
+    catch { return true; }
+  }, "WebView2 shutdown");
   await delay(1000);
 }
 async function click(label) {
@@ -373,7 +388,9 @@ try {
     probe.listen(port, "127.0.0.1", () => probe.close(resolve));
   });
   await launch();
-  if (editsOnly) {
+  if (profileOnly) {
+    await verifyProfile({ getConnection: () => connection, click, invoke, until, capture, close, launch, receipt, root });
+  } else if (editsOnly) {
     await verifyCodexEditing();
   } else {
   assert.equal(

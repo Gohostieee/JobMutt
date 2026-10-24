@@ -20,6 +20,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import ProfileWorkspace from "@/profile/ProfileWorkspace";
+import { createDefaultProfileRepository, type ProfileRepository } from "@/profile/repository";
 import { createDefaultEditService, jobLabel, type Connection, type EditJob, type EditService } from "@/resume/edit-service";
 import { EditActivity } from "@/resume/EditActivity";
 import {
@@ -41,7 +43,10 @@ type Screen =
 export default function App({
   repository: suppliedRepository,
   editService: suppliedEditService,
-}: { repository?: ResumeRepository; editService?: EditService } = {}) {
+  profileRepository: suppliedProfileRepository,
+}: { repository?: ResumeRepository; editService?: EditService; profileRepository?: ProfileRepository } = {}) {
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileRepository] = useState(() => suppliedProfileRepository ?? createDefaultProfileRepository());
   const [repository] = useState(
     () => suppliedRepository ?? createDefaultRepository(),
   );
@@ -189,6 +194,8 @@ export default function App({
     void refresh();
   }
 
+  if (profileOpen) return <ProfileWorkspace repository={profileRepository} onLeave={() => setProfileOpen(false)} />;
+
   return (
     <div
       className={`app-shell ${screen.kind === "library" ? "" : "app-shell-viewer"}`}
@@ -247,6 +254,8 @@ export default function App({
                 A home for every version of you.
               </p>
             </div>
+            <div className="profile-library-actions">
+            <Button variant="outline" onClick={() => setProfileOpen(true)}>Profile</Button>
             <Button
               ref={newButton}
               className="primary-action"
@@ -260,6 +269,7 @@ export default function App({
                   ? "Retry creation"
                   : "New resume"}
             </Button>
+            </div>
           </div>
           {creationError && (
             <div className="error-banner" role="alert">
