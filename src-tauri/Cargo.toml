@@ -37,6 +37,9 @@ jsonschema = { version = "0.58.6", default-features = false }
 chrono = { version = "0.4.45", features = ["serde"] }
 uuid = { version = "1.27.0", features = ["v4"] }
 regex = "1.13.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls", "gzip", "brotli", "deflate"] }
+scraper = "0.24"
+sha2 = "0.10"
 
 
 

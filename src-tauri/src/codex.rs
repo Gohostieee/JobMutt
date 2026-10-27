@@ -12,6 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod import;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Connection {
@@ -270,10 +272,9 @@ impl Rpc {
     }
     fn deny_request(&mut self, message: &Value) -> Result<(), String> {
         if message.get("id").is_some() && message.get("method").is_some() {
-            self.send(json!({"id":message["id"],"error":{"code":-32601,"message":"Resume edits do not permit external tools or approvals."}}))?;
+            self.send(json!({"id":message["id"],"error":{"code":-32601,"message":"This operation does not permit external tools or approvals."}}))?;
             return Err(
-                "Codex requested an unsupported tool or approval. The resume was not changed."
-                    .into(),
+                "Codex requested an unsupported tool or approval. No changes were saved.".into(),
             );
         }
         Ok(())

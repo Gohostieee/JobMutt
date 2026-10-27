@@ -8,16 +8,23 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { verifyProfile } from "./verify-profile.mjs";
+import { verifyJobs } from "./verify-jobs.mjs";
 
 const executable = path.resolve(process.env.JOBMUTT_TEST_EXECUTABLE ?? "src-tauri/target/debug/jobmutt.exe");
 const editsOnly = process.argv.includes("--edits-only");
 const profileOnly = process.argv.includes("--profile-only");
+const jobsOnly = process.argv.includes("--jobs-only");
 const port = 9225;
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "jobmutt-workflow-"));
 const runnable = path.join(root, "jobmutt-verification.exe");
 await fs.copyFile(executable, runnable);
+if (jobsOnly && process.env.JOBMUTT_TEST_IMPORT_SEED) {
+  const seed = path.resolve(process.env.JOBMUTT_TEST_IMPORT_SEED);
+  if (!seed.startsWith(path.resolve(os.tmpdir()) + path.sep + "jobmutt-workflow-") || path.basename(seed) !== "job-imports") throw new Error("Import seeds must come from an isolated native verification run.");
+  await fs.cp(seed, path.join(root, "job-imports"), { recursive: true });
+}
 const resumes = path.join(root, "resumes");
-const output = path.resolve(profileOnly ? ".verification/native-profile" : editsOnly ? ".verification/native-edits" : ".verification/native");
+const output = path.resolve(jobsOnly ? ".verification/native-jobs" : profileOnly ? ".verification/native-profile" : editsOnly ? ".verification/native-edits" : ".verification/native");
 await fs.mkdir(output, { recursive: true });
 const receipt = { root, executable, checks: [], requests: [], errors: [] };
 let appProcess, connection;
@@ -151,6 +158,7 @@ async function launch() {
       ...globalThis.process.env,
       JOBMUTT_TEST_RESUME_DIR: resumes,
       JOBMUTT_TEST_PROFILE_DIR: path.join(root, "profile"),
+      JOBMUTT_TEST_IMPORT_DIR: path.join(root, "job-imports"),
       WEBVIEW2_USER_DATA_FOLDER: path.join(root, "webview"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
     },
@@ -222,10 +230,12 @@ async function launch() {
     mobile: false,
   });
   await connection.send("Page.reload", { ignoreCache: true });
+  await until(() => connection.evaluate("!!document.querySelector('.jobs-main')"), "job homepage load");
+  if (!jobsOnly) await connection.evaluate("[...document.querySelectorAll('.jobs-header nav button')].find(button=>button.textContent==='Resumes').click()");
   await until(
     () =>
       connection.evaluate(
-        `!!document.querySelector('.library-main') && !document.querySelector('.state-panel[role="status"]')`,
+        jobsOnly ? `!!document.querySelector('.jobs-main')` : `!!document.querySelector('.library-main') && !document.querySelector('.state-panel[role="status"]')`,
       ),
     "library load",
   );
@@ -388,7 +398,9 @@ try {
     probe.listen(port, "127.0.0.1", () => probe.close(resolve));
   });
   await launch();
-  if (profileOnly) {
+  if (jobsOnly) {
+    await verifyJobs({ getConnection: () => connection, click, invoke, until, capture, close, launch, receipt, root });
+  } else if (profileOnly) {
     await verifyProfile({ getConnection: () => connection, click, invoke, until, capture, close, launch, receipt, root });
   } else if (editsOnly) {
     await verifyCodexEditing();

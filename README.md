@@ -1,12 +1,24 @@
 # JobMutt
 
-A local resume library using Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and shadcn/ui.
+A local job and resume workspace using Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and shadcn/ui.
 
-JobMutt opens to **My resumes**. **New resume** saves a coherent fictional sample, then opens it in a paginated PDF viewer with selectable text, zoom, and fit-to-width. Return to the library to open another saved document. Every launch starts on the library.
+JobMutt opens to **My jobs**. **Import job** accepts a public posting URL, an available Codex model, and its supported thinking level. The desktop app captures the posting, extracts source-backed details, and saves the opportunity locally. **Resumes** keeps the existing library and PDF viewer available; **Profile** holds reusable career information.
+
+## Job import
+
+Install and sign in to the Codex CLI, then choose **Import job**. Imports continue while navigating between jobs, Profile, and Resumes. Activity shows actual acquisition/extraction/save stages, Codex commentary and readable reasoning summaries when supplied, reported settings and token usage, errors, sources, and attempt history. A summary is not a complete internal reasoning trace, and some models supply none.
+
+Job details preserve original compensation wording and units, posted dates separately from import time, required versus preferred qualifications, source evidence, and explicit unknowns. Blocked, login-protected, ambiguous, or JavaScript-only pages offer a paste-text fallback. Pasted content is labeled as supplied text. This first slice does not use browser sessions, submit applications, or generate resumes from jobs.
+
+Cancel fences late results from saving. Retry records a new attempt with selectable settings and retained source history. Closing the native process interrupts active inference; reopening reconciles committed jobs and preserves interrupted work for explicit retry. Saved jobs remain readable offline. Only one native process may own a given import store at a time.
+
+Native data lives in `%LOCALAPPDATA%\com.jobmutt.app\job-imports`, with separate Jobs, import journals, and immutable source captures. Debug builds accept an absolute `JOBMUTT_TEST_IMPORT_DIR` for isolated verification. Browser-only previews cannot run native Codex imports and use separate example storage.
+
+See [issue 0005](docs/issues/0005-job-based-homepage-and-durable-import.md) and the [research comparison](docs/research/job-import-codex-activity.md).
 
 ## Profile
 
-Open **Profile** from My resumes to maintain reusable career information. Start with blank personal details, then add work experience, education, projects, portfolio links, skills, or other resume sections. Typed custom sections reuse the same controls. Experiences and additional roles use individual, ordered bullet inputs with add, move, remove, undo, and list paste.
+Open **Profile** from the main navigation to maintain reusable career information. Start with blank personal details, then add work experience, education, projects, portfolio links, skills, or other resume sections. Typed custom sections reuse the same controls. Experiences and additional roles use individual, ordered bullet inputs with add, move, remove, undo, and list paste.
 
 **Save profile** saves all sections together. **Discard changes** restores the saved version, and leaving with edits offers save, discard, or keep editing. Incomplete profiles are allowed. Photograph bytes are embedded with the Profile so they remain available offline. Saved resumes stay independent.
 
@@ -64,11 +76,14 @@ npm run test:native
 npm run tauri build -- --debug --no-bundle
 node scripts/verify-native.mjs
 node scripts/verify-native.mjs --profile-only
+node scripts/verify-native.mjs --jobs-only
 ```
 
 The native harness is Windows-only. Its default journey drives a copy of the real debug executable through WebView2's debug protocol, checks create/open/close/relaunch, and inspects multipage, Letter, free-form, zoom, selectable text, and rendering recovery. It blocks external requests, saves screenshots and a receipt under ignored `.verification/native`, and closes its own test processes. Debug port 9225 must be free. Run native tests before the Tauri build: Cargo's integration-test build can replace the debug executable with a development binary.
 
 The Profile journey uses an independently isolated Profile directory, checks editing and normal desktop close/relaunch, and covers photographs, keyboard focus, responsive layouts, long profiles, and browser save coordination. Its screenshots and receipt are saved under .verification/native-profile.
+
+The Jobs journey uses isolated import storage and the real connected Codex account with fictional pasted posting text. It checks model/effort, live activity, navigation, saved evidence, cancellation and relaunch. Its screenshots and receipt are saved under `.verification/native-jobs`; running it starts a live inference request. See [Job import verification](docs/verification/0005-job-import.md).
 
 See [issue 0001](docs/issues/0001-local-resume-library-and-viewer.md) and its [verification record](docs/verification/0001-resume-library.md).
 

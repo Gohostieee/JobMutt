@@ -365,7 +365,7 @@ export async function verifyProfile({
   );
 
   // A long saved profile remains practical: only expanded entries mount fields.
-  await click("My resumes");
+  await click("My jobs");
   const previous = await invoke("load_profile");
   const long = structuredClone(previous);
   long.data.sections.experience.items = Array.from(
@@ -427,7 +427,7 @@ export async function verifyProfile({
   );
 
   // Real keyboard events complete an edit and save without activating controls by mouse.
-  await click("My resumes");
+  await click("My jobs");
   async function key(key, code, windowsVirtualKeyCode) {
     await send("Input.dispatchKeyEvent", {
       type: "keyDown",

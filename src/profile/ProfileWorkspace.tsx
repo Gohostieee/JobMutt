@@ -60,9 +60,13 @@ function firstProblem(profile: ProfileRecord): ProfileProblem | null {
 export default function ProfileWorkspace({
   repository,
   onLeave,
+  registerLeaveGuard,
+  backLabel = "My resumes",
 }: {
   repository: ProfileRepository;
   onLeave: () => void;
+  registerLeaveGuard?: (guard: ((action: () => void) => void) | null) => void;
+  backLabel?: string;
 }) {
   const [saved, setSaved] = useState<ProfileRecord | null>(null);
   const [draft, setDraft] = useState<ProfileRecord | null>(null);
@@ -185,6 +189,10 @@ export default function ProfileWorkspace({
     else action();
   }
   useNativeClose(requestLeave);
+  useEffect(() => {
+    registerLeaveGuard?.(requestLeave);
+    return () => registerLeaveGuard?.(null);
+  });
   function discard() {
     setDraft(structuredClone(saved ?? initial));
     candidate.current = null;
@@ -198,7 +206,7 @@ export default function ProfileWorkspace({
       <header className="profile-header">
         <button
           className="profile-home"
-          aria-label="My resumes"
+          aria-label={backLabel}
           onClick={() => requestLeave(onLeave)}
         >
           <ArrowLeft size={18} />

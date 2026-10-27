@@ -1,6 +1,8 @@
 pub mod codex;
 pub mod edit_jobs;
 pub mod edit_targets;
+pub mod job_imports;
+pub mod job_source;
 pub mod profile;
 pub mod resumes;
 
@@ -12,6 +14,85 @@ use tauri::{Manager, State};
 
 struct JobsState(Result<Arc<EditJobService>, String>);
 struct CodexState(Arc<dyn Generator>);
+struct ImportState(Result<Arc<job_imports::ImportService>, String>);
+
+#[tauri::command]
+async fn import_capabilities(
+    state: State<'_, ImportState>,
+) -> Result<job_imports::Capabilities, String> {
+    let service = state.0.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || service.capabilities())
+        .await
+        .map_err(|_| "The import connection check stopped.".to_owned())?
+}
+#[tauri::command]
+async fn list_imports(
+    state: State<'_, ImportState>,
+) -> Result<job_imports::ImportSnapshot, String> {
+    let service = state.0.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || service.snapshot())
+        .await
+        .map_err(|_| "Job imports could not be loaded.".to_owned())?
+}
+#[tauri::command]
+async fn read_import(
+    id: String,
+    after: u64,
+    state: State<'_, ImportState>,
+) -> Result<job_imports::ImportRun, String> {
+    let service = state.0.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || service.read(&id, after))
+        .await
+        .map_err(|_| "Import activity could not be loaded.".to_owned())?
+}
+#[tauri::command]
+async fn read_import_source(
+    id: String,
+    source_id: String,
+    state: State<'_, ImportState>,
+) -> Result<job_source::Source, String> {
+    let service = state.0.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || service.read_source(&id, &source_id))
+        .await
+        .map_err(|_| "The saved source could not be loaded.".to_owned())?
+}
+#[tauri::command]
+async fn submit_import(
+    request: job_imports::SubmitImport,
+    state: State<'_, ImportState>,
+) -> Result<job_imports::ImportRun, String> {
+    let service = state.0.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || service.submit(request))
+        .await
+        .map_err(|_| {
+            "Import acceptance was interrupted. Retry the same submission to reconcile it."
+                .to_owned()
+        })?
+}
+#[tauri::command]
+async fn cancel_import(
+    id: String,
+    state: State<'_, ImportState>,
+) -> Result<job_imports::ImportRun, String> {
+    let service = state.0.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || service.cancel(&id))
+        .await
+        .map_err(|_| "Import cancellation was interrupted.".to_owned())?
+}
+#[tauri::command]
+async fn retry_import(
+    id: String,
+    request: job_imports::SubmitImport,
+    state: State<'_, ImportState>,
+) -> Result<job_imports::ImportRun, String> {
+    let service = state.0.as_ref().map_err(Clone::clone)?.clone();
+    tauri::async_runtime::spawn_blocking(move || service.retry(&id, request))
+        .await
+        .map_err(|_| {
+            "Retry acceptance was interrupted. Repeat the same operation to reconcile it."
+                .to_owned()
+        })?
+}
 
 #[tauri::command]
 async fn load_profile(
@@ -122,6 +203,33 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            let import_root = app.path().app_local_data_dir()?.join("job-imports");
+            #[cfg(debug_assertions)]
+            let import_root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_IMPORT_DIR") {
+                let isolated = std::path::PathBuf::from(isolated);
+                if !isolated.is_absolute() {
+                    return Err("The test import directory must be absolute.".into());
+                }
+                isolated
+            } else {
+                import_root
+            };
+            let imports = job_imports::ImportService::new(
+                import_root.clone(),
+                Arc::new(CodexGenerator::new(import_root.join(".codex-work"))),
+                Arc::new(job_source::NativeSource),
+            )
+            .map(Arc::new);
+            if let Ok(service) = &imports {
+                let service = service.clone();
+                std::thread::spawn(move || loop {
+                    match service.process_next() {
+                        Ok(true) => continue,
+                        _ => std::thread::sleep(std::time::Duration::from_millis(250)),
+                    }
+                });
+            }
+            app.manage(ImportState(imports));
             let profile_root = app.path().app_local_data_dir()?.join("profile");
             #[cfg(debug_assertions)]
             let profile_root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_PROFILE_DIR")
@@ -172,6 +280,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            import_capabilities,
+            list_imports,
+            read_import,
+            read_import_source,
+            submit_import,
+            cancel_import,
+            retry_import,
             load_profile,
             save_profile,
             list_resumes,
