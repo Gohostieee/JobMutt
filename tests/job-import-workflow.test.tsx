@@ -46,6 +46,11 @@ it("keeps an accepted import and its real activity while navigating and reopens 
         postedDate: null,
         availability: "unknown",
         warnings: [],
+        requirementAnalysis: {
+          version: 2,
+          items: [{ id: "r1", category: "responsibility", text: "Design accessible tools.", evidence: [{ sourceId: "fixture", quote: "Design accessible tools." }] }],
+          review: { sourceIds: ["fixture"], notes: [] },
+        },
       };
     },
   );
@@ -81,7 +86,7 @@ it("keeps an accepted import and its real activity while navigating and reopens 
   expect(
     await screen.findByRole("heading", { name: "Product Designer" }),
   ).toBeVisible();
-  expect(screen.getByText("Design accessible tools.")).toBeVisible();
+  expect(screen.getByText("Design accessible tools.", { selector: ".job-fact-section p" })).toBeVisible();
   await waitFor(async () =>
     expect((await service.snapshot()).jobs).toHaveLength(1),
   );

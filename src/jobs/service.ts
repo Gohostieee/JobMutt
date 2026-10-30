@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   importStatusSchema,
+  jobDetailsSchema,
   extractionSchema,
   publicJobUrl,
   type Activity,
@@ -58,7 +59,7 @@ export function createSimulatedImportService(
         "The browser job store is damaged. Its data was preserved.",
       );
     for (const job of value.jobs) {
-      extractionSchema.parse(job.details);
+      jobDetailsSchema.parse(job.details);
       publicJobUrl(job.url);
     }
     for (const run of value.runs) {

@@ -1,0 +1,706 @@
+{
+  "version": 1,
+  "scopeId": "scope_n_74acc92bcc22a65286365ec8",
+  "parentScopeId": "overview",
+  "graph": {
+    "title": "Development and build configuration",
+    "summary": "npm scripts coordinate edit-schema generation, TypeScript checks, Vite development and bundling, desktop commands, and verification. Vite and Vitest import a shared alias table. Tauri connects frontend commands to desktop development, while Cargo configures native targets, features, platform dependencies, and release optimization. Runtime application, rendering, native services, and verification remain overview boundaries.",
+    "nodes": [
+      {
+        "id": "n_04b553ba0312d0ad333c8875",
+        "kind": "desktop build configuration",
+        "name": "Tauri desktop integration",
+        "responsibility": "Connect desktop development and packaging to frontend commands and run the Tauri build helper.",
+        "explanation": "Tauri runs npm run dev before development and npm run build before production builds. It loads the development frontend from localhost:1420 and expects production assets in ../dist. The configuration enables desktop bundling and lists application icons. build.rs calls tauri_build::build(), backed by the Cargo build dependency.",
+        "technologies": [
+          "Tauri 2",
+          "Rust",
+          "npm"
+        ],
+        "sources": [
+          {
+            "path": "src-tauri/tauri.conf.json",
+            "startLine": 6,
+            "endLine": 11,
+            "symbol": "build",
+            "fingerprint": "b6cf9fde83469174ccb337a8ab42acd91da9627f8f3ab407f4f8e071dd61c4ad"
+          },
+          {
+            "path": "src-tauri/tauri.conf.json",
+            "startLine": 24,
+            "endLine": 33,
+            "symbol": "bundle",
+            "fingerprint": "b6cf9fde83469174ccb337a8ab42acd91da9627f8f3ab407f4f8e071dd61c4ad"
+          },
+          {
+            "path": "src-tauri/build.rs",
+            "startLine": 1,
+            "endLine": 3,
+            "symbol": "main",
+            "fingerprint": "487059eaf8a947b80f20a9aacac038a5047b2ad69d2401b827376c67d6fe847f"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 24,
+            "endLine": 25,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          }
+        ],
+        "expandable": false,
+        "inputs": [
+          "Frontend development server at http://localhost:1420",
+          "Frontend assets at ../dist"
+        ]
+      },
+      {
+        "id": "n_195e41abbb828d56a799ed67",
+        "kind": "frontend build configuration",
+        "name": "Vite frontend toolchain",
+        "responsibility": "Configure React and Tailwind transformation, module aliases, and the desktop-facing development server.",
+        "explanation": "Vite installs React and Tailwind plugins and applies the imported aliases table. React transformation excludes node_modules and vendor/reactive-resume to avoid window-dependent React Refresh code in worker-imported PDF templates. The server requires port 1420, optionally uses TAURI_DEV_HOST and WebSocket HMR on port 1421, preserves terminal output, and ignores native-source changes.",
+        "technologies": [
+          "Vite",
+          "React",
+          "Tailwind CSS",
+          "Node.js"
+        ],
+        "sources": [
+          {
+            "path": "vite.config.ts",
+            "startLine": 1,
+            "endLine": 18,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 20,
+            "endLine": 40,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          }
+        ],
+        "expandable": false,
+        "inputs": [
+          "TAURI_DEV_HOST",
+          "Imported aliases table"
+        ]
+      },
+      {
+        "id": "n_288e1764aace9e43e3e0b4c8",
+        "kind": "module resolution configuration",
+        "name": "Shared bundler and test aliases",
+        "responsibility": "Provide the aliases object imported by both Vite and Vitest.",
+        "explanation": "Both configuration files import aliases from ./aliases.ts and assign it to resolve.alias. The table itself is absent from the supplied source, so its mappings and agreement with TypeScript paths remain unknown.",
+        "technologies": [
+          "TypeScript",
+          "Vite",
+          "Vitest"
+        ],
+        "sources": [
+          {
+            "path": "vite.config.ts",
+            "startLine": 5,
+            "endLine": 5,
+            "symbol": "aliases",
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 16,
+            "endLine": 18,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          },
+          {
+            "path": "vitest.config.ts",
+            "startLine": 3,
+            "endLine": 7,
+            "fingerprint": "ca469afc7cda13d301c42e7484173ccf4207875d3c3233dbf03cfb96eac742d3"
+          }
+        ],
+        "expandable": true,
+        "childScopeId": "scope_n_288e1764aace9e43e3e0b4c8"
+      },
+      {
+        "id": "n_648f29967bab1b7fa220cbfd",
+        "kind": "type-check configuration",
+        "name": "TypeScript project checks",
+        "responsibility": "Check frontend source with strict bundler-oriented settings and resolve visible vendored module paths.",
+        "explanation": "The visible configuration enables bundler resolution, TypeScript-extension imports, JSON modules, isolated modules, React JSX, and no emit. Strict checking rejects unused locals, unused parameters, and switch fallthrough. It includes src and references a composite Node-side project that includes vite.config.ts. The visible path mappings target vendored resume modules, utilities, and Forme PDF primitives.",
+        "technologies": [
+          "TypeScript",
+          "React JSX"
+        ],
+        "sources": [
+          {
+            "path": "tsconfig.json",
+            "startLine": 15,
+            "endLine": 38,
+            "fingerprint": "fcb1d0b5400134cf47cb7da40dd1b18e96ef77a5193ae5547c39cdcc64861693"
+          },
+          {
+            "path": "tsconfig.node.json",
+            "startLine": 1,
+            "endLine": 9,
+            "fingerprint": "9e2abb169ea87b7190613a1d4da57ca608463a453bd4231fa3aeee5e308370dd"
+          }
+        ],
+        "expandable": false
+      },
+      {
+        "id": "n_7b97103aaa33deabf215ba98",
+        "kind": "command configuration",
+        "name": "npm command entry points",
+        "responsibility": "Expose frontend development, build, preview, type-check, schema, desktop, test, and migration commands.",
+        "explanation": "Development generates edit schemas before starting Vite. Build generates schemas, runs tsc, and then bundles with Vite; each step must succeed before the next starts. Native tests also generate schemas first. Standalone typecheck runs tsc --noEmit. The tauri command forwards to the installed Tauri CLI.",
+        "technologies": [
+          "npm",
+          "TypeScript",
+          "Vite",
+          "Tauri CLI",
+          "Vitest",
+          "Cargo"
+        ],
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 6,
+            "endLine": 15,
+            "symbol": "scripts",
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "package.json",
+            "startLine": 43,
+            "endLine": 58,
+            "symbol": "devDependencies",
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          }
+        ],
+        "expandable": false
+      },
+      {
+        "id": "n_981c9f02cae12400ff7b56f8",
+        "kind": "native build configuration",
+        "name": "Cargo targets and release settings",
+        "responsibility": "Select native application and verification targets, configure features, and set release and Windows build options.",
+        "explanation": "Cargo selects jobmutt as the default run target and names the library jobmutt_lib with staticlib, cdylib, and rlib outputs. Automatic examples are disabled; a separate verification binary requires native-verification, which enables custom-protocol and then tauri/custom-protocol. Release settings use one codegen unit, LTO, optimization level 3, aborting panics, and stripping. Windows builds enable the listed windows-sys API features.",
+        "technologies": [
+          "Cargo",
+          "Rust 2021",
+          "Tauri 2",
+          "windows-sys"
+        ],
+        "sources": [
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 1,
+            "endLine": 29,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 44,
+            "endLine": 53,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          }
+        ],
+        "expandable": false
+      },
+      {
+        "id": "n_a7da7a54af18fb702de8a3c8",
+        "kind": "boundary",
+        "name": "Frontend and native verification",
+        "responsibility": "Check frontend workflows, native persistence, and desktop behavior through tests and verification harnesses.",
+        "explanation": "This overview peer owns verification implementation. npm exposes Vitest and Cargo test commands. Vitest uses happy-dom, a setup file, and test-file patterns. Cargo also exposes a feature-gated verification executable that calls the same native library entry point.",
+        "technologies": [
+          "Vitest",
+          "happy-dom",
+          "Cargo",
+          "Rust"
+        ],
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 12,
+            "endLine": 13,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "vitest.config.ts",
+            "startLine": 5,
+            "endLine": 12,
+            "fingerprint": "ca469afc7cda13d301c42e7484173ccf4207875d3c3233dbf03cfb96eac742d3"
+          },
+          {
+            "path": "src-tauri/examples/native_verification.rs",
+            "startLine": 1,
+            "endLine": 5,
+            "fingerprint": "997384fb3de7ac59f8709f3d28e569b017d0e40b63e6269656978b4b6a6113e4"
+          }
+        ],
+        "expandable": false,
+        "boundaryScopeId": "overview"
+      },
+      {
+        "id": "n_af2320c1ecbc316b959c18fb",
+        "kind": "boundary",
+        "name": "Tauri host and native services",
+        "responsibility": "Expose native commands, manage local records and edit jobs, and own the Codex subprocess integration.",
+        "explanation": "This overview peer contains the native runtime and service implementation. The main executable calls jobmutt_lib::run(), whose supplied implementation begins constructing the Tauri application and registering native state.",
+        "technologies": [
+          "Rust",
+          "Tauri 2"
+        ],
+        "sources": [
+          {
+            "path": "src-tauri/src/main.rs",
+            "startLine": 4,
+            "endLine": 5,
+            "symbol": "main",
+            "fingerprint": "969641185cee7eba0eab09589e667b481360993bd6d3651914dc44fa49bf4fbb"
+          },
+          {
+            "path": "src-tauri/src/lib.rs",
+            "startLine": 120,
+            "endLine": 156,
+            "symbol": "run",
+            "fingerprint": "9f6b429a9857605ba14e59a4229b6df61b42799ccf853e4935e2188223fc61ee"
+          }
+        ],
+        "expandable": false,
+        "boundaryScopeId": "overview"
+      },
+      {
+        "id": "n_c16f1395f6b6cee9680186b3",
+        "kind": "build step",
+        "name": "Edit-schema generation",
+        "responsibility": "Run the TypeScript edit-schema generator before selected frontend and native commands.",
+        "explanation": "The schema:edits command invokes scripts/generate-edit-schema.ts through tsx. The generator implementation is not supplied, so its inputs, generated files, and downstream consumers cannot be established here.",
+        "technologies": [
+          "TypeScript",
+          "tsx"
+        ],
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 7,
+            "endLine": 14,
+            "symbol": "scripts",
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          }
+        ],
+        "expandable": true,
+        "childScopeId": "scope_n_c16f1395f6b6cee9680186b3"
+      },
+      {
+        "id": "n_d40d25d970dcb874795ed0bf",
+        "kind": "boundary",
+        "name": "React application",
+        "responsibility": "Present the resume library, Profile workspace, document viewer, manual editing, and edit-job status.",
+        "explanation": "This overview peer contains the frontend application. The supplied App excerpt imports Profile, resume editing, edit activity, and a lazy document viewer. Its complete frontend entry chain is not supplied.",
+        "technologies": [
+          "React",
+          "TypeScript"
+        ],
+        "sources": [
+          {
+            "path": "src/App.tsx",
+            "startLine": 23,
+            "endLine": 39,
+            "fingerprint": "8c6585295eb828de70ab3e2d61bcda6f7b6cf2f19d7dfcb0e49d67402e07f37d"
+          }
+        ],
+        "expandable": false,
+        "boundaryScopeId": "overview"
+      },
+      {
+        "id": "n_e0e58292a1ca91145674c579",
+        "kind": "boundary",
+        "name": "Resume contracts and PDF rendering",
+        "responsibility": "Supply the canonical resume contract and adapted template, font, and PDF rendering infrastructure.",
+        "explanation": "This overview peer owns resume contracts and rendering implementation. Visible TypeScript paths point into vendored resume, utility, and PDF primitive modules. Vite explicitly accounts for Forme templates imported in a Web Worker.",
+        "technologies": [
+          "TypeScript",
+          "React",
+          "Forme",
+          "Web Workers"
+        ],
+        "sources": [
+          {
+            "path": "tsconfig.json",
+            "startLine": 15,
+            "endLine": 19,
+            "fingerprint": "fcb1d0b5400134cf47cb7da40dd1b18e96ef77a5193ae5547c39cdcc64861693"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 10,
+            "endLine": 14,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          }
+        ],
+        "expandable": false,
+        "boundaryScopeId": "overview"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_0248c4e1454d32ebc30e4852",
+        "from": "n_e0e58292a1ca91145674c579",
+        "to": "n_195e41abbb828d56a799ed67",
+        "kind": "depends-on",
+        "label": "Keep worker-imported templates free of React Refresh",
+        "explanation": "The configuration explains that Forme templates are also imported in a Web Worker, where window-dependent React Refresh code cannot execute. The React plugin excludes the vendored template directory.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "vite.config.ts",
+            "startLine": 10,
+            "endLine": 14,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          }
+        ]
+      },
+      {
+        "id": "e_2348d36e13d1a1c4db4fac1f",
+        "from": "n_648f29967bab1b7fa220cbfd",
+        "to": "n_e0e58292a1ca91145674c579",
+        "kind": "depends-on",
+        "label": "Resolve visible vendored resume and PDF modules",
+        "explanation": "The supplied paths map resume and utility imports into vendor/reactive-resume and map #react-pdf-renderer to the Forme primitives implementation.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "tsconfig.json",
+            "startLine": 15,
+            "endLine": 19,
+            "fingerprint": "fcb1d0b5400134cf47cb7da40dd1b18e96ef77a5193ae5547c39cdcc64861693"
+          }
+        ]
+      },
+      {
+        "id": "e_2dbd5764268a6ec44e079b8e",
+        "from": "n_7b97103aaa33deabf215ba98",
+        "to": "n_648f29967bab1b7fa220cbfd",
+        "kind": "calls",
+        "label": "Run TypeScript checks",
+        "explanation": "Build runs tsc between schema generation and Vite bundling. The standalone typecheck command runs tsc --noEmit.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 8,
+            "endLine": 11,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          }
+        ]
+      },
+      {
+        "id": "e_2f8a2753b3a14c32d74e577d",
+        "from": "n_af2320c1ecbc316b959c18fb",
+        "to": "n_981c9f02cae12400ff7b56f8",
+        "kind": "depends-on",
+        "label": "Build the default app and named native library",
+        "explanation": "Cargo selects jobmutt as the default run target and names its library jobmutt_lib. The application main function calls that library's run entry point.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 1,
+            "endLine": 7,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 17,
+            "endLine": 22,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          },
+          {
+            "path": "src-tauri/src/main.rs",
+            "startLine": 4,
+            "endLine": 5,
+            "fingerprint": "969641185cee7eba0eab09589e667b481360993bd6d3651914dc44fa49bf4fbb"
+          }
+        ]
+      },
+      {
+        "id": "e_6b1a48873834364251ceb25a",
+        "from": "n_a7da7a54af18fb702de8a3c8",
+        "to": "n_288e1764aace9e43e3e0b4c8",
+        "kind": "imports",
+        "label": "Reuse aliases in Vitest",
+        "explanation": "Vitest imports the same aliases module and applies it to resolve.alias.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "vitest.config.ts",
+            "startLine": 3,
+            "endLine": 7,
+            "fingerprint": "ca469afc7cda13d301c42e7484173ccf4207875d3c3233dbf03cfb96eac742d3"
+          }
+        ]
+      },
+      {
+        "id": "e_748bb5d49af8ef5c6fa74d01",
+        "from": "n_195e41abbb828d56a799ed67",
+        "to": "n_d40d25d970dcb874795ed0bf",
+        "kind": "reads",
+        "label": "Serve and bundle the React frontend",
+        "explanation": "The frontend commands invoke Vite with a React plugin. Connecting those commands to this application is inferred because index.html and src/main.tsx have no supplied source excerpts.",
+        "evidence": "inferred",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 7,
+            "endLine": 8,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 12,
+            "endLine": 15,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          }
+        ]
+      },
+      {
+        "id": "e_811c843848b2a0d3d4b23a5b",
+        "from": "n_d40d25d970dcb874795ed0bf",
+        "to": "n_648f29967bab1b7fa220cbfd",
+        "kind": "depends-on",
+        "label": "Fall within the checked frontend source tree",
+        "explanation": "The TypeScript project includes src, covering src/App.tsx, and applies the visible strict, JSX, module-resolution, and no-emit options.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "tsconfig.json",
+            "startLine": 23,
+            "endLine": 38,
+            "fingerprint": "fcb1d0b5400134cf47cb7da40dd1b18e96ef77a5193ae5547c39cdcc64861693"
+          },
+          {
+            "path": "src/App.tsx",
+            "startLine": 46,
+            "endLine": 50,
+            "symbol": "App",
+            "fingerprint": "8c6585295eb828de70ab3e2d61bcda6f7b6cf2f19d7dfcb0e49d67402e07f37d"
+          }
+        ]
+      },
+      {
+        "id": "e_94e64122bc5fd17f1a56520a",
+        "from": "n_981c9f02cae12400ff7b56f8",
+        "to": "n_04b553ba0312d0ad333c8875",
+        "kind": "depends-on",
+        "label": "Use the Tauri build helper",
+        "explanation": "Cargo declares tauri-build as a build dependency, and the native build script calls tauri_build::build().",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 24,
+            "endLine": 25,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          },
+          {
+            "path": "src-tauri/build.rs",
+            "startLine": 1,
+            "endLine": 3,
+            "fingerprint": "487059eaf8a947b80f20a9aacac038a5047b2ad69d2401b827376c67d6fe847f"
+          }
+        ]
+      },
+      {
+        "id": "e_b20df3eaccc89c1a1fdcc195",
+        "from": "n_7b97103aaa33deabf215ba98",
+        "to": "n_04b553ba0312d0ad333c8875",
+        "kind": "calls",
+        "label": "Expose the Tauri CLI",
+        "explanation": "The tauri script invokes the Tauri CLI, which is declared as a development dependency.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 10,
+            "endLine": 10,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "package.json",
+            "startLine": 44,
+            "endLine": 44,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          }
+        ]
+      },
+      {
+        "id": "e_b5a922e709e7b5a92de80aa3",
+        "from": "n_7b97103aaa33deabf215ba98",
+        "to": "n_195e41abbb828d56a799ed67",
+        "kind": "calls",
+        "label": "Start, bundle, or preview the frontend",
+        "explanation": "The dev, build, and preview commands invoke vite, vite build, and vite preview respectively.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 7,
+            "endLine": 9,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          }
+        ]
+      },
+      {
+        "id": "e_bb5c34147a02f9a91e018b62",
+        "from": "n_7b97103aaa33deabf215ba98",
+        "to": "n_c16f1395f6b6cee9680186b3",
+        "kind": "calls",
+        "label": "Generate schemas before dev, build, and native tests",
+        "explanation": "The dev, build, and test:native commands run schema:edits first. That command invokes the generator through tsx.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 7,
+            "endLine": 14,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          }
+        ]
+      },
+      {
+        "id": "e_c1d2bc7d7bdb2c072a36f607",
+        "from": "n_04b553ba0312d0ad333c8875",
+        "to": "n_7b97103aaa33deabf215ba98",
+        "kind": "calls",
+        "label": "Run frontend commands through desktop hooks",
+        "explanation": "beforeDevCommand runs npm run dev, while beforeBuildCommand runs npm run build.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "src-tauri/tauri.conf.json",
+            "startLine": 6,
+            "endLine": 10,
+            "fingerprint": "b6cf9fde83469174ccb337a8ab42acd91da9627f8f3ab407f4f8e071dd61c4ad"
+          }
+        ]
+      },
+      {
+        "id": "e_eb90e51fc9b2b332c052739a",
+        "from": "n_195e41abbb828d56a799ed67",
+        "to": "n_288e1764aace9e43e3e0b4c8",
+        "kind": "imports",
+        "label": "Apply the shared alias table",
+        "explanation": "Vite imports aliases from ./aliases.ts and assigns it to resolve.alias.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "vite.config.ts",
+            "startLine": 5,
+            "endLine": 5,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 16,
+            "endLine": 18,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          }
+        ]
+      },
+      {
+        "id": "e_ecc3c2eb3fb4569557a09a0e",
+        "from": "n_a7da7a54af18fb702de8a3c8",
+        "to": "n_981c9f02cae12400ff7b56f8",
+        "kind": "depends-on",
+        "label": "Enable the separate native verification executable",
+        "explanation": "The explicitly declared jobmutt-verification binary requires native-verification. That feature enables custom-protocol, which enables tauri/custom-protocol.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 8,
+            "endLine": 13,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 27,
+            "endLine": 29,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          }
+        ]
+      },
+      {
+        "id": "e_ed2c2a34d334cefff4afe8d5",
+        "from": "n_04b553ba0312d0ad333c8875",
+        "to": "n_195e41abbb828d56a799ed67",
+        "kind": "depends-on",
+        "label": "Use the fixed frontend development port",
+        "explanation": "Tauri's development URL uses localhost:1420. Vite fixes its server to port 1420 and fails if that port is unavailable.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "src-tauri/tauri.conf.json",
+            "startLine": 7,
+            "endLine": 8,
+            "fingerprint": "b6cf9fde83469174ccb337a8ab42acd91da9627f8f3ab407f4f8e071dd61c4ad"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 24,
+            "endLine": 27,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          }
+        ]
+      },
+      {
+        "id": "e_eea46a10711a2124f39f9ce1",
+        "from": "n_7b97103aaa33deabf215ba98",
+        "to": "n_a7da7a54af18fb702de8a3c8",
+        "kind": "calls",
+        "label": "Run frontend or native tests",
+        "explanation": "test invokes vitest run. test:native generates schemas and invokes cargo test with src-tauri/Cargo.toml.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 12,
+            "endLine": 13,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          }
+        ]
+      }
+    ],
+    "omissions": [
+      "scripts/generate-edit-schema.ts is named but not excerpted; its inputs, transformations, output paths, and consumers cannot be established.",
+      "aliases.ts is imported but not supplied. Exact Vite/Vitest mappings and their agreement with TypeScript paths are unknown.",
+      "tsconfig.json begins at line 15; earlier compiler settings and path mappings are missing. Only visible options are mapped.",
+      "index.html and src/main.tsx are inventory-only. src/App.tsx stops at line 129, so the frontend entry chain and complete application behavior are unavailable.",
+      "Native excerpts stop at codex.rs:164, edit_jobs.rs:154, edit_targets.rs:146, lib.rs:156, profile.rs:141, and resumes.rs:154. Service internals remain behind the overview boundary.",
+      "Native test excerpts stop at edit_jobs.rs:151, profile.rs:129, and resume_library.rs:125. Verification implementation remains in its overview peer.",
+      "Cargo.lock stops at line 205, and package-lock.json has no supplied source. Full resolved dependency coverage is unavailable.",
+      "Migration and font-download script bodies, generated schema contents, and build artifacts are not supplied. Configuration establishes intended commands, not successful execution."
+    ]
+  },
+  "sourceFingerprint": "c54178504a7f7bb28d601ccbed15d289526a10ece2929dc65d4a92ca6af84134",
+  "configurationFingerprint": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+  "coverage": {
+    "inventoryFiles": 101,
+    "referencedFiles": 12,
+    "truncatedFiles": 13,
+    "omittedFiles": 76
+  },
+  "provenance": {
+    "analyzer": {
+      "driverKind": "codex",
+      "model": "gpt-6.1-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "xhigh"
+        }
+      ]
+    },
+    "promptVersion": 1
+  }
+}

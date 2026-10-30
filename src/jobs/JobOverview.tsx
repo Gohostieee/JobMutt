@@ -1,6 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
-import type { Fact, JobDetails } from "./model";
+import { publicJobUrl, type Fact, type JobDetails, type SourceReference } from "./model";
 import { dateText } from "./presentation";
+import { JobRequirements } from "./JobRequirements";
 const groupNames: Record<string, string> = {
   identity: "Role details",
   location: "Location & workplace",
@@ -36,11 +37,16 @@ export function JobOverview({
   details,
   url,
   importedAt,
+  sources = [],
 }: {
   details: JobDetails;
   url: string;
   importedAt?: string;
+  sources?: SourceReference[];
 }) {
+  const sourceUrls = Object.fromEntries(sources.flatMap((source) => {
+    try { return [[source.id, publicJobUrl(source.finalUrl)]]; } catch { return []; }
+  }));
   return (
     <>
       <p className="jobs-eyebrow">
@@ -96,7 +102,13 @@ export function JobOverview({
         <p>{details.overview.value ?? "Overview not provided."}</p>
         <FactEvidence fact={details.overview} />
       </section>
+      {details.requirementAnalysis ? (
+        <JobRequirements key={url} analysis={details.requirementAnalysis} sourceUrls={sourceUrls} />
+      ) : (
+        <p className="job-requirements-legacy">This older import contains grouped facts. A source-reviewed requirement breakdown was not part of its import.</p>
+      )}
       {Object.entries(groupNames).map(([group, name]) => {
+        if (details.requirementAnalysis && ["required", "preferred", "responsibilities", "skills"].includes(group)) return null;
         const facts = details.facts.filter((fact) => fact.category === group);
         return facts.length ? (
           <section className="job-fact-section" key={group}>

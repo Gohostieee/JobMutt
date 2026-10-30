@@ -59,3 +59,19 @@ Both review axes used the implementation's starting commit, 5f9c7da69e20dfa06d7c
 No live provider inference or account connection is required for Profile editing or its acceptance tests. The existing paid Codex integration test was not run. Browser preview data remains separate from desktop files. Normal save/close persistence was verified; unsaved crash recovery and automatic conflict merging remain outside the specification.
 
 Existing working-tree changes to the theme, guided resume editor, viewer, migration script, package settings, and their verification files remain uncommitted. The App integration is staged separately from those edits.
+
+## Multiple profiles — 2026-10-30
+
+The workspace now supports named profiles. **New profile** creates blank career details, **Current profile** switches between saved profiles, and **Profile name** renames the current profile through the existing Save/Discard flow. Switching a dirty profile offers Keep editing, Save and switch, or Discard and switch. The selected profile survives app restart.
+
+The native store publishes one versioned `profiles.json` collection with an active profile ID. Browser preview uses `jobmutt.preview.profiles.v1`. Both read the original singleton when no collection exists and carry it forward on the first successful write, leaving the original saved data intact. Per-profile snapshot checks prevent stale edits; a save to another profile preserves the latest active selection and unrelated profiles. Collection writes retain the existing cross-process file lock or browser Web Lock and atomic publication boundary.
+
+Validation for this change:
+
+- All 49 frontend tests passed with `npm test -- --maxWorkers=2`, including 18 Profile workflow tests. The first unrestricted run had one resume-edit activity timeout; that test passed in isolation and in the complete two-worker run.
+- All 10 native Profile integration tests passed, covering legacy migration, independent profile edits, persisted selection, concurrent additions, stale writes, malformed collections, and real Windows replacement failure/retry.
+- TypeScript and the production frontend build passed. A separate `jobmutt-verification` executable exercised the real native application with isolated files.
+- `node scripts/verify-native.mjs --profile-only` passed: creation, rename, isolated details, keep/save/discard before switching, close/relaunch with the last profile selected, original Profile preservation, unchanged saved-resume bytes during the profile-switching journey, and real browser Web Locks. The receipt contains no JavaScript exceptions.
+- Visually inspected the actual native captures at 1280×800 and 320×740, including the creation dialog at 320px. The selector, name field, dialog controls, and save actions fit without horizontal overflow and use the existing interface styles.
+
+Evidence is in ignored `.verification/native-profile/receipt.json`, `profiles-switcher-1280x800.png`, `profiles-switcher-320.png`, and `profiles-create-320.png`. The harness takes the switching journey's resume-byte baseline after the resume library's normal fixture normalization, so the assertion measures writes caused by profile operations.

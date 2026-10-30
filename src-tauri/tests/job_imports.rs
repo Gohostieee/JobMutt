@@ -46,8 +46,11 @@ impl ImportProvider for FixtureProvider {
             "completed",
         ))?;
         let fact = |text: &str, kind: &str| json!({"value":text,"kind":kind,"evidence":[{"sourceId":source.id,"quote":text}]});
+        let analysis = json!({"version":2,
+            "items":[{"id":"r1","category":"responsibility","text":"Design accessible tools.","evidence":[{"sourceId":source.id,"quote":"Design accessible tools."}]}],
+            "review":{"sourceIds":[source.id],"notes":["Reviewed the supplied role description."]}});
         Ok(
-            json!({"title":fact("Product Designer","stated"),"company":fact("Example Studio","stated"),"overview":fact("Design accessible tools.","summary"),"facts":[],"compensation":[],"postedDate":null,"availability":"unknown","warnings":[]}),
+            json!({"title":fact("Product Designer","stated"),"company":fact("Example Studio","stated"),"overview":fact("Design accessible tools.","summary"),"facts":[],"compensation":[],"postedDate":null,"availability":"unknown","warnings":[],"requirementAnalysis":analysis}),
         )
     }
 }
@@ -74,6 +77,10 @@ fn accepted_import_publishes_once_and_reopens_with_source_and_activity() {
     assert!(!service.process_next().unwrap());
     let saved = service.snapshot().unwrap();
     assert_eq!(saved.jobs.len(), 1);
+    assert_eq!(
+        saved.jobs[0].details["requirementAnalysis"]["items"][0]["category"],
+        "responsibility"
+    );
     assert_eq!(saved.jobs[0].details["company"]["value"], "Example Studio");
     let history = service.read(&accepted.id, 0).unwrap();
     assert_eq!(history.status, "succeeded");
@@ -88,6 +95,79 @@ fn accepted_import_publishes_once_and_reopens_with_source_and_activity() {
     .unwrap();
     assert_eq!(reopened.snapshot().unwrap().jobs[0].id, accepted.job_id);
     assert_eq!(reopened.read(&accepted.id, 0).unwrap().status, "succeeded");
+}
+
+#[test]
+fn old_saved_jobs_remain_readable_without_a_breakdown_and_are_not_rewritten() {
+    let folder = tempfile::tempdir().unwrap();
+    let service = ImportService::new(
+        folder.path().into(),
+        Arc::new(FixtureProvider),
+        Arc::new(FixtureSource),
+    )
+    .unwrap();
+    let accepted = service
+        .submit(request("https://example.com/legacy"))
+        .unwrap();
+    service.process_next().unwrap();
+    let saved = service.snapshot().unwrap().jobs[0].clone();
+    drop(service);
+    let path = folder
+        .path()
+        .join("jobs")
+        .join(format!("{}.json", saved.id));
+    let mut legacy = serde_json::to_value(saved).unwrap();
+    legacy["details"]
+        .as_object_mut()
+        .unwrap()
+        .remove("requirementAnalysis");
+    let bytes = serde_json::to_vec(&legacy).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let restored = ImportService::new(
+        folder.path().into(),
+        Arc::new(FixtureProvider),
+        Arc::new(FixtureSource),
+    )
+    .unwrap();
+    assert_eq!(restored.snapshot().unwrap().jobs[0].import_id, accepted.id);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+}
+
+struct MissingBreakdown;
+impl ImportProvider for MissingBreakdown {
+    fn capabilities(&self) -> Result<Capabilities, String> {
+        FixtureProvider.capabilities()
+    }
+    fn extract(
+        &self,
+        source: &Source,
+        settings: &Settings,
+        report: &dyn Fn(Progress) -> Result<(), String>,
+        cancel: &AtomicBool,
+    ) -> Result<Value, String> {
+        let mut result = FixtureProvider.extract(source, settings, report, cancel)?;
+        result
+            .as_object_mut()
+            .unwrap()
+            .remove("requirementAnalysis");
+        Ok(result)
+    }
+}
+#[test]
+fn new_imports_cannot_publish_without_the_requirement_breakdown() {
+    let folder = tempfile::tempdir().unwrap();
+    let service = ImportService::new(
+        folder.path().into(),
+        Arc::new(MissingBreakdown),
+        Arc::new(FixtureSource),
+    )
+    .unwrap();
+    let accepted = service
+        .submit(request("https://example.com/missing-breakdown"))
+        .unwrap();
+    service.process_next().unwrap();
+    assert_eq!(service.read(&accepted.id, 0).unwrap().status, "failed");
+    assert!(service.snapshot().unwrap().jobs.is_empty());
 }
 
 struct UnsupportedFact;

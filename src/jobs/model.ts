@@ -13,7 +13,43 @@ const factSchema = z
     evidence: z.array(evidenceSchema).max(12),
   })
   .strict();
-export const extractionSchema = z
+export const requirementCategories = [
+  "required", "preferred", "responsibility", "technology", "condition", "expectation",
+] as const;
+const legacyRequirementAnalysisSchema = z.object({
+  version: z.literal(1),
+  items: z.array(z.object({
+    id: z.string().regex(/^r[1-9]\d*$/).max(20),
+    category: z.enum(requirementCategories),
+    text: z.string().min(1).max(2000),
+    sourceBlockIds: z.array(z.string().regex(/^b[1-9]\d*$/)).min(1).max(12),
+    evidence: z.array(evidenceSchema).min(1).max(12),
+  }).strict()).max(400),
+  coverage: z.array(z.object({
+    blockId: z.string().regex(/^b[1-9]\d*$/),
+    disposition: z.enum(["extracted", "context"]),
+    reason: z.string().min(1).max(500).nullable(),
+  }).strict()).min(1).max(400),
+}).strict();
+
+export const agentRequirementAnalysisSchema = z.object({
+  version: z.literal(2),
+  items: z.array(z.object({
+    id: z.string().regex(/^r[1-9]\d*$/).max(20),
+    category: z.enum(requirementCategories),
+    text: z.string().min(1).max(2000),
+    evidence: z.array(evidenceSchema).min(1).max(12),
+  }).strict()).max(1000),
+  review: z.object({
+    sourceIds: z.array(z.string().min(1).max(100)).max(100),
+    notes: z.array(z.string().min(1).max(1000)).max(30),
+  }).strict(),
+}).strict();
+export const requirementAnalysisSchema = z.discriminatedUnion("version", [
+  legacyRequirementAnalysisSchema, agentRequirementAnalysisSchema,
+]);
+
+const detailsSchema = z
   .object({
     title: factSchema,
     company: factSchema,
@@ -88,7 +124,16 @@ export const extractionSchema = z
   })
   .strict();
 
-export type JobDetails = z.infer<typeof extractionSchema>;
+// Old saved jobs remain readable. New provider output must include the analysis.
+export const jobDetailsSchema = detailsSchema.extend({
+  requirementAnalysis: requirementAnalysisSchema.optional(),
+});
+export const extractionSchema = detailsSchema.extend({
+  requirementAnalysis: agentRequirementAnalysisSchema,
+});
+export type JobDetails = z.infer<typeof jobDetailsSchema>;
+export type RequirementAnalysis = z.infer<typeof requirementAnalysisSchema>;
+export type RequirementCategory = typeof requirementCategories[number];
 export const importStatusSchema = z.enum([
   "queued",
   "fetching",
@@ -126,6 +171,7 @@ export type Source = {
   text: string;
   warnings: string[];
 };
+export type SourceReference = Pick<Source, "id" | "kind" | "url" | "finalUrl" | "capturedAt">;
 export type Activity = {
   id: string;
   kind:
@@ -144,7 +190,9 @@ export type Attempt = {
   createdAt: string;
   providerThreadId: string | null;
   providerTurnId: string | null;
+  providerTurnIds?: string[];
   sourceId?: string | null;
+  sources?: SourceReference[];
   effectiveModel?: string | null;
   effectiveEffort?: string | null;
 };
@@ -172,6 +220,7 @@ export type JobRecord = {
   url: string;
   importedAt: string;
   details: JobDetails;
+  sources?: SourceReference[];
 };
 export type ImportSnapshot = {
   jobs: JobRecord[];
@@ -201,8 +250,8 @@ export const importLabel = (status: ImportStatus) =>
       queued: "Queued",
       fetching: "Fetching posting",
       needs_source: "Needs posting text",
-      extracting: "Extracting details",
-      validating: "Checking details",
+      extracting: "Researching and extracting job",
+      validating: "Checking job details and sources",
       saving: "Saving job",
       succeeded: "Job saved",
       cancelling: "Cancelling",

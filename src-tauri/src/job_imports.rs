@@ -89,7 +89,11 @@ pub struct Attempt {
     pub provider_thread_id: Option<String>,
     pub provider_turn_id: Option<String>,
     #[serde(default)]
+    pub provider_turn_ids: Vec<String>,
+    #[serde(default)]
     pub source_id: Option<String>,
+    #[serde(default)]
+    pub sources: Vec<SourceReference>,
     #[serde(default)]
     pub effective_model: Option<String>,
     #[serde(default)]
@@ -107,6 +111,7 @@ pub struct Activity {
     pub created_at: String,
 }
 pub enum Progress {
+    Source(Source),
     Settings {
         model: Option<String>,
         effort: Option<String>,
@@ -143,6 +148,62 @@ pub trait ImportProvider: Send + Sync {
         report: &dyn Fn(Progress) -> Result<(), String>,
         cancelled: &AtomicBool,
     ) -> Result<Value, String>;
+    fn import(
+        &self,
+        url: &str,
+        supplied: Option<&Source>,
+        settings: &Settings,
+        retrieval: &dyn SourceProvider,
+        report: &dyn Fn(Progress) -> Result<(), String>,
+        cancel: &AtomicBool,
+    ) -> Result<ImportOutput, String> {
+        let source = match supplied
+            .cloned()
+            .map(Ok)
+            .unwrap_or_else(|| retrieval.fetch(url, cancel))
+        {
+            Ok(source) => source,
+            Err(reason) => {
+                return Ok(ImportOutput {
+                    details: None,
+                    sources: vec![],
+                    needs_source: Some(reason),
+                })
+            }
+        };
+        report(Progress::Source(source.clone()))?;
+        let details = self.extract(&source, settings, report, cancel)?;
+        Ok(ImportOutput {
+            details: Some(details),
+            sources: vec![source],
+            needs_source: None,
+        })
+    }
+}
+pub struct ImportOutput {
+    pub details: Option<Value>,
+    pub sources: Vec<Source>,
+    pub needs_source: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceReference {
+    pub id: String,
+    pub url: String,
+    pub final_url: String,
+    pub kind: String,
+    pub captured_at: String,
+}
+impl From<&Source> for SourceReference {
+    fn from(source: &Source) -> Self {
+        Self {
+            id: source.id.clone(),
+            url: source.url.clone(),
+            final_url: source.final_url.clone(),
+            kind: source.kind.clone(),
+            captured_at: source.captured_at.clone(),
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -184,6 +245,8 @@ pub struct JobRecord {
     pub details: Value,
     #[serde(default)]
     pub source_id: Option<String>,
+    #[serde(default)]
+    pub sources: Vec<SourceReference>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -440,11 +503,10 @@ impl ImportService {
     }
     pub fn read_source(&self, id: &str, source_id: &str) -> Result<Source, String> {
         let run = self.read(id, u64::MAX)?;
-        if !run
-            .attempts
-            .iter()
-            .any(|attempt| attempt.source_id.as_deref() == Some(source_id))
-        {
+        if !run.attempts.iter().any(|attempt| {
+            attempt.source_id.as_deref() == Some(source_id)
+                || attempt.sources.iter().any(|source| source.id == source_id)
+        }) {
             return Err("This source does not belong to the selected import.".into());
         }
         load_source(&self.root, source_id)
@@ -511,9 +573,11 @@ impl ImportService {
                 created_at: created,
                 provider_thread_id: None,
                 provider_turn_id: None,
+                provider_turn_ids: vec![],
                 effective_model: None,
                 effective_effort: None,
                 source_id: source.as_ref().map(|source| source.id.clone()),
+                sources: vec![],
             }],
             events: Vec::new(),
             sequence: 0,
@@ -660,6 +724,12 @@ impl ImportService {
         run.retry_of = run.attempts.last().map(|attempt| attempt.id.clone());
         if source.is_some() {
             run.source = source;
+        } else if run
+            .source
+            .as_ref()
+            .is_some_and(|source| source.kind != "paste")
+        {
+            run.source = None;
         }
         run.attempts.push(Attempt {
             id: uuid::Uuid::new_v4().to_string(),
@@ -667,9 +737,11 @@ impl ImportService {
             created_at: now(),
             provider_thread_id: None,
             provider_turn_id: None,
+            provider_turn_ids: vec![],
             effective_model: None,
             effective_effort: None,
             source_id: run.source.as_ref().map(|source| source.id.clone()),
+            sources: vec![],
         });
         run.requests.push(RequestReceipt {
             id: request.id,
@@ -696,6 +768,19 @@ impl ImportService {
         }
         let mut candidate = run.clone();
         match progress {
+            Progress::Source(source) => {
+                remember_source(&self.root, &source)?;
+                let attempt = candidate.attempts.last_mut().unwrap();
+                if !attempt.sources.iter().any(|entry| entry.id == source.id) {
+                    attempt.sources.push(SourceReference::from(&source));
+                }
+                if attempt.source_id.is_none() {
+                    attempt.source_id = Some(source.id.clone());
+                }
+                if candidate.source.is_none() {
+                    candidate.source = Some(source);
+                }
+            }
             Progress::Settings { model, effort } => {
                 let attempt = candidate.attempts.last_mut().unwrap();
                 if model.is_some() {
@@ -720,6 +805,9 @@ impl ImportService {
             Progress::Provider { thread_id, turn_id } => {
                 let attempt = candidate.attempts.last_mut().unwrap();
                 attempt.provider_thread_id = Some(thread_id);
+                if !attempt.provider_turn_ids.contains(&turn_id) {
+                    attempt.provider_turn_ids.push(turn_id.clone());
+                }
                 attempt.provider_turn_id = Some(turn_id);
             }
             update => push_event(&mut candidate, update),
@@ -840,65 +928,66 @@ impl ImportService {
         cancel: &AtomicBool,
     ) -> Result<(), String> {
         let run = self.read(id, 0)?;
-        if !self.transition(
-            id,
-            &attempt.id,
-            if run.source.is_some() {
-                "extracting"
-            } else {
-                "fetching"
-            },
-            None,
-            None,
-        )? {
+        if !self.transition(id, &attempt.id, "extracting", None, None)? {
             return Ok(());
         }
-        let source = if let Some(source) = run.source {
-            source
-        } else {
-            match self.source.fetch(&run.url, cancel) {
-                Ok(source) => source,
-                Err(error) => {
-                    self.transition(id, &attempt.id, "needs_source", Some(error), None)?;
-                    return Ok(());
-                }
-            }
-        };
+        let output = self.provider.import(
+            &run.url,
+            run.source.as_ref().filter(|source| source.kind == "paste"),
+            &attempt.settings,
+            self.source.as_ref(),
+            &|update| self.report(id, &attempt.id, update),
+            cancel,
+        )?;
         if cancel.load(Ordering::SeqCst) {
             return Ok(());
         }
-        if !self.transition(id, &attempt.id, "extracting", None, Some(source.clone()))? {
+        if let Some(reason) = output.needs_source {
+            self.transition(id, &attempt.id, "needs_source", Some(reason), None)?;
             return Ok(());
         }
+        let mut result = output
+            .details
+            .ok_or("The import agent returned no job details.")?;
+        let sources = output.sources;
+        let primary_id = result["requirementAnalysis"]["review"]["sourceIds"][0].as_str();
+        let source = primary_id
+            .and_then(|id| sources.iter().find(|source| source.id == id))
+            .or_else(|| sources.first())
+            .ok_or("The import agent did not capture any source evidence.")?
+            .clone();
+        if let Some(warnings) = result["warnings"].as_array_mut() {
+            for capture in &sources {
+                for warning in &capture.warnings {
+                    let warning = json!(warning);
+                    if !warnings.contains(&warning) {
+                        warnings.push(warning);
+                    }
+                }
+            }
+        }
+        if !self.transition(id, &attempt.id, "validating", None, None)? {
+            return Ok(());
+        }
+        validate_details_sources(&result, &sources)?;
         self.report(
             id,
             &attempt.id,
             Progress::item(
-                "source",
+                "requirements",
                 "stage",
-                "Posting captured",
+                "Job sources checked",
                 &format!(
-                    "{} evidence captured at {}. {}",
-                    source.kind,
-                    source.captured_at,
-                    source.warnings.join(" ")
+                    "{} requirement points checked against {} archived sources.",
+                    result["requirementAnalysis"]["items"]
+                        .as_array()
+                        .unwrap()
+                        .len(),
+                    sources.len()
                 ),
                 "completed",
             ),
         )?;
-        if self.finish_duplicate(id, &attempt.id, &source, None)? {
-            return Ok(());
-        }
-        let result = self.provider.extract(
-            &source,
-            &attempt.settings,
-            &|update| self.report(id, &attempt.id, update),
-            cancel,
-        )?;
-        if !self.transition(id, &attempt.id, "validating", None, None)? {
-            return Ok(());
-        }
-        validate_details(&result, &source)?;
         if self.finish_duplicate(id, &attempt.id, &source, Some(&result))? {
             return Ok(());
         }
@@ -916,6 +1005,8 @@ impl ImportService {
         }
         let mut candidate = run.clone();
         settle_running(&mut candidate, "completed");
+        candidate.source = Some(source.clone());
+        candidate.attempts.last_mut().unwrap().source_id = Some(source.id.clone());
         candidate.details = Some(result.clone());
         candidate.status = "saving".into();
         push_event(
@@ -939,6 +1030,7 @@ impl ImportService {
             imported_at: now(),
             details: result,
             source_id: Some(source.id.clone()),
+            sources: sources.iter().map(SourceReference::from).collect(),
         };
         let path = self.root.join("jobs").join(format!("{}.json", job.id));
         if path.exists() {
@@ -1153,10 +1245,10 @@ fn remember_source(root: &Path, source: &Source) -> Result<(), String> {
     }
 }
 fn recovered_run(job: &JobRecord) -> ImportRun {
-    ImportRun { version: 1, id: job.import_id.clone(), job_id: job.id.clone(), url: job.url.clone(), status: "succeeded".into(), created_at: job.imported_at.clone(), updated_at: job.imported_at.clone(), attempts: vec![Attempt { id: job.attempt_id.clone(), settings: Settings { model: "unknown".into(), model_name: "Original settings unavailable".into(), effort: "".into() }, created_at: job.imported_at.clone(), provider_thread_id: None, provider_turn_id: None, effective_model: None, effective_effort: None, source_id: job.source_id.clone() }], events: vec![Activity { id: "history-unavailable".into(), kind: "notice".into(), title: "Import history unavailable".into(), text: "The saved Job is readable. Its original import record is missing or damaged and was preserved for recovery.".into(), status: "completed".into(), sequence: 1, created_at: job.imported_at.clone() }], sequence: 1, source: None, error: None, retry_of: None, details: Some(job.details.clone()), duplicate_of: None, requests: vec![] }
+    ImportRun { version: 1, id: job.import_id.clone(), job_id: job.id.clone(), url: job.url.clone(), status: "succeeded".into(), created_at: job.imported_at.clone(), updated_at: job.imported_at.clone(), attempts: vec![Attempt { id: job.attempt_id.clone(), settings: Settings { model: "unknown".into(), model_name: "Original settings unavailable".into(), effort: "".into() }, created_at: job.imported_at.clone(), provider_thread_id: None, provider_turn_id: None, provider_turn_ids: vec![], effective_model: None, effective_effort: None, source_id: job.source_id.clone(), sources: job.sources.clone() }], events: vec![Activity { id: "history-unavailable".into(), kind: "notice".into(), title: "Import history unavailable".into(), text: "The saved Job is readable. Its original import record is missing or damaged and was preserved for recovery.".into(), status: "completed".into(), sequence: 1, created_at: job.imported_at.clone() }], sequence: 1, source: None, error: None, retry_of: None, details: Some(job.details.clone()), duplicate_of: None, requests: vec![] }
 }
 fn request_hash(request: &SubmitImport) -> Result<String, String> {
-    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&json!({"url":request.url,"model":request.model,"effort":request.effort,"text":request.text,"schema":1,"prompt":1})).map_err(|_| "Invalid import request.")?)))
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&json!({"url":request.url,"model":request.model,"effort":request.effort,"text":request.text,"schema":3,"prompt":3})).map_err(|_| "Invalid import request.")?)))
 }
 fn find_receipt(store: &Store, id: &str, hash: &str) -> Result<Option<ImportRun>, String> {
     for run in store.runs.values() {
@@ -1174,8 +1266,8 @@ fn find_receipt(store: &Store, id: &str, hash: &str) -> Result<Option<ImportRun>
 fn stage_label(status: &str) -> &str {
     match status {
         "fetching" => "Fetching posting",
-        "extracting" => "Extracting details",
-        "validating" => "Checking details",
+        "extracting" => "Researching and extracting job",
+        "validating" => "Checking job details and sources",
         "needs_source" => "Needs posting text",
         "failed" => "Import failed",
         other => other,
@@ -1254,7 +1346,7 @@ fn push_event(run: &mut ImportRun, update: Progress) {
     }
 }
 fn validate_shape(result: &Value) -> Result<(), String> {
-    let schema: Value = serde_json::from_str(include_str!("job-extraction-schema.json"))
+    let schema: Value = serde_json::from_str(include_str!("job-details-schema.json"))
         .map_err(|_| "The extraction contract is unavailable.")?;
     let validator =
         jsonschema::validator_for(&schema).map_err(|_| "The extraction contract is invalid.")?;
@@ -1269,7 +1361,19 @@ fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 pub fn validate_details(result: &Value, source: &Source) -> Result<(), String> {
-    validate_shape(result)?;
+    validate_details_sources(result, std::slice::from_ref(source))
+}
+pub fn validate_details_sources(result: &Value, sources: &[Source]) -> Result<(), String> {
+    let schema: Value = serde_json::from_str(include_str!("job-extraction-schema.json"))
+        .map_err(|_| "The extraction contract is unavailable.")?;
+    if let Err(error) = jsonschema::validate(&schema, result) {
+        return Err(format!(
+            "Invalid job record at {}: {}",
+            error.instance_path(),
+            error
+        ));
+    }
+    crate::job_requirements::validate_agent_analysis(result, sources)?;
     if result["title"]["value"]
         .as_str()
         .is_none_or(|text| text.trim().is_empty())
@@ -1279,23 +1383,23 @@ pub fn validate_details(result: &Value, source: &Source) -> Result<(), String> {
     {
         return Err("The source did not support an identifiable role and company. Supply the full posting before retrying.".into());
     }
-    let source_text = normalized(&source.text);
-    fn check(value: &Value, source: &Source, source_text: &str) -> Result<(), String> {
+    fn check(value: &Value, sources: &[Source], path: &str) -> Result<(), String> {
         if let Some(object) = value.as_object() {
             if let Some(references) = object.get("evidence").and_then(Value::as_array) {
                 let populated = object.get("value").is_some_and(|value| !value.is_null());
                 if populated && references.is_empty() {
-                    return Err(
-                        "An extracted fact had no source evidence. No job was published.".into(),
-                    );
+                    return Err(format!(
+                        "At {path}: a populated fact needs supporting source evidence."
+                    ));
                 }
-                for reference in references {
+                for (index, reference) in references.iter().enumerate() {
                     let quote = reference["quote"].as_str().unwrap_or("");
-                    if reference["sourceId"] != source.id
-                        || quote.trim().is_empty()
-                        || !source_text.contains(&normalized(quote))
+                    let source = sources.iter().find(|source| reference["sourceId"] == source.id)
+                        .ok_or_else(|| format!("At {path}/evidence/{index}/sourceId: the cited source was not captured by this import."))?;
+                    if quote.trim().is_empty()
+                        || !normalized(&source.text).contains(&normalized(quote))
                     {
-                        return Err("An extracted fact cited evidence that does not exist in the captured posting. No job was published.".into());
+                        return Err(format!("At {path}/evidence/{index}/quote: {:?} does not occur in the cited capture. Read the source and copy its exact wording.", quote.chars().take(160).collect::<String>()));
                     }
                 }
                 if object.get("kind").and_then(Value::as_str) == Some("stated") {
@@ -1310,22 +1414,22 @@ pub fn validate_details(result: &Value, source: &Source) -> Result<(), String> {
                         if text.trim().is_empty()
                             || !quoted.contains(&normalized(text).to_lowercase())
                         {
-                            return Err("A stated fact was not present in its cited evidence. No job was published.".into());
+                            return Err(format!("At {path}/value: {:?} is marked stated but is absent from its cited quotes. Keep exact source wording, or use kind summary for an evidence-backed paraphrase.", text.chars().take(160).collect::<String>()));
                         }
                     }
                 }
             }
-            for child in object.values() {
-                check(child, source, source_text)?;
+            for (key, child) in object {
+                check(child, sources, &format!("{path}/{key}"))?;
             }
         } else if let Some(items) = value.as_array() {
-            for item in items {
-                check(item, source, source_text)?;
+            for (index, item) in items.iter().enumerate() {
+                check(item, sources, &format!("{path}/{index}"))?;
             }
         }
         Ok(())
     }
-    check(result, source, &source_text)?;
+    check(result, sources, "")?;
     for compensation in result["compensation"].as_array().unwrap() {
         let quoted = evidence_text(compensation);
         if !quoted.contains(&normalized(compensation["raw"].as_str().unwrap_or("")).to_lowercase())
@@ -1401,6 +1505,11 @@ pub fn validate_details(result: &Value, source: &Source) -> Result<(), String> {
         }
     }
     let posted = &result["postedDate"];
+    let source = sources
+        .iter()
+        .find(|source| posted["evidence"][0]["sourceId"] == source.id)
+        .or_else(|| sources.first())
+        .ok_or("The job has no captured sources.")?;
     if !posted.is_null() {
         let raw = posted["raw"].as_str().unwrap();
         if raw.trim().is_empty() {

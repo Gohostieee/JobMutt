@@ -363,6 +363,7 @@ export default function JobsApp({
                     details={detail}
                     url={run?.url ?? selectedJob?.url ?? ""}
                     importedAt={selectedJob?.importedAt}
+                    sources={run?.attempts.at(-1)?.sources ?? selectedJob?.sources}
                   />
                 ) : (
                   <div className="job-pending">

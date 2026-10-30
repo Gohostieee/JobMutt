@@ -1,5 +1,6 @@
 [package]
 name = "jobmutt"
+default-run = "jobmutt"
 version = "0.1.0"
 description = "JobMutt desktop app"
 authors = ["you"]

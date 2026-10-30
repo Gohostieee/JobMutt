@@ -365,6 +365,154 @@
   padding: 22px;
   min-width: 0;
 }
+.job-requirements {
+  margin-top: 36px;
+  padding-top: 30px;
+  border-top: 1px solid var(--border);
+}
+.job-requirements-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.job-requirements-heading h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+.job-requirements-heading > span,
+.job-requirement-group h3 > span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.job-requirements-intro,
+.job-requirement-group > p {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 10px 0 18px;
+}
+.job-requirements-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.job-requirements-tools label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.job-requirements-tools input,
+.job-requirements-tools select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 10px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--foreground);
+  font-size: 12px;
+}
+.job-requirements-tools :is(input, select):focus-visible,
+.job-requirements summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.job-requirements-count {
+  margin: 10px 0 24px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.job-requirement-group {
+  margin: 26px 0;
+}
+.job-requirement-group h3 {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+.job-requirement-group > p {
+  font-size: 12px;
+  margin: 6px 0 12px;
+}
+.job-requirement-group ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.job-requirement-point {
+  border-bottom: 1px solid var(--subtle-border);
+}
+.job-requirement-point summary {
+  position: relative;
+  padding: 12px 52px 12px 18px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  list-style: none;
+}
+.job-requirement-point summary::-webkit-details-marker { display: none; }
+.job-requirement-point summary::before {
+  content: "";
+  position: absolute;
+  top: 21px;
+  left: 1px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.job-requirement-point summary:hover { background: var(--secondary); }
+.job-requirement-source-hint {
+  position: absolute;
+  top: 15px;
+  right: 0;
+  color: var(--primary);
+  font-size: 10px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.job-requirement-quotes {
+  margin: 0 0 12px 18px;
+  padding: 12px 14px;
+  background: var(--secondary);
+  border-radius: 5px;
+}
+.job-requirement-quotes > p {
+  margin: 0 0 8px;
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.job-requirement-quotes blockquote {
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 8px 0 0;
+}
+.job-requirements-review,
+.job-requirements-legacy {
+  margin-top: 24px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.job-requirements-review summary { cursor: pointer; }
+.job-requirements-review ul { padding-left: 18px; }
+.job-requirements-review li { overflow-wrap: anywhere; }
+.job-requirements-review li > span { font-variant-numeric: tabular-nums; }
 .job-activity h2 {
   margin: 0 0 22px;
   font-size: 19px;
@@ -503,6 +651,25 @@
   font: 11px/1.65 inherit;
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
+}
+.job-attempt button {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--primary);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.job-captured-source .job-help { overflow-wrap: anywhere; }
+.job-requirement-quotes a {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--primary);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
 }
 .job-activity-actions {
   display: grid;

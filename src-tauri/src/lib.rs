@@ -1,7 +1,9 @@
 pub mod codex;
 pub mod edit_jobs;
 pub mod edit_targets;
+pub mod job_agent;
 pub mod job_imports;
+pub mod job_requirements;
 pub mod job_source;
 pub mod profile;
 pub mod resumes;
@@ -102,6 +104,35 @@ async fn load_profile(
     tauri::async_runtime::spawn_blocking(move || repository.load())
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn list_profiles(
+    repository: State<'_, Arc<profile::ProfileRepository>>,
+) -> Result<profile::ProfileCollection, String> {
+    let repository = repository.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || repository.list())
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn activate_profile(
+    id: String,
+    repository: State<'_, Arc<profile::ProfileRepository>>,
+) -> Result<profile::ProfileCollection, String> {
+    let repository = repository.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || repository.activate(id))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn create_profile(
+    candidate: profile::ProfileRecord,
+    repository: State<'_, Arc<profile::ProfileRepository>>,
+) -> Result<profile::ProfileCollection, String> {
+    let repository = repository.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || repository.create(candidate))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -288,6 +319,9 @@ pub fn run() {
             cancel_import,
             retry_import,
             load_profile,
+            list_profiles,
+            activate_profile,
+            create_profile,
             save_profile,
             list_resumes,
             open_resume,

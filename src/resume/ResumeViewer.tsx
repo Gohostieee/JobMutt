@@ -43,9 +43,9 @@ export default function ResumeViewer({ record, editService, connection, jobs = [
   const viewer = useRef<PDFViewer | null>(null);
   const [pageCount, setPageCount] = useState(0),
     [page, setPage] = useState(1);
-  const [scale, setScale] = useState(100),
-    [fit, setFit] = useState(true);
-  const fitting = useRef(true);
+  const [scale, setScale] = useState(87),
+    [fit, setFit] = useState(false);
+  const fitting = useRef(false);
   const [ready, setReady] = useState(false),
     [error, setError] = useState(""),
     [attempt, setAttempt] = useState(0);
@@ -81,8 +81,9 @@ export default function ResumeViewer({ record, editService, connection, jobs = [
     setError("");
     setPageCount(0);
     setPage(1);
-    setFit(true);
-    fitting.current = true;
+    setScale(87);
+    setFit(false);
+    fitting.current = false;
     const failed = (cause: unknown) => {
       if (!cancellation.signal.aborted)
         setError(
@@ -93,7 +94,7 @@ export default function ResumeViewer({ record, editService, connection, jobs = [
         );
     };
     eventBus.on("pagesinit", () => {
-      readingViewer.currentScaleValue = "page-width";
+      readingViewer.currentScale = 0.87;
     });
     eventBus.on("pagerendered", ({ error: cause }: { error?: unknown }) => {
       if (cause) failed(cause);
@@ -164,71 +165,6 @@ export default function ResumeViewer({ record, editService, connection, jobs = [
       <TargetEditing record={record} pageMap={pageMap} container={container} enabled={ready && !error}
         service={editService ?? fallbackService} connection={connection ?? { status: "preview", model: null, message: "Open the desktop app to use Codex." }}
         jobs={jobs} onJobsChanged={onJobsChanged} viewport={(index) => viewer.current?.getPageView?.(index)?.viewport} />
-      <div className="viewer-toolbar">
-        <div className="page-controls">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Previous page"
-            disabled={!ready || page <= 1 || !!error}
-            onClick={() => {
-              if (viewer.current) viewer.current.currentPageNumber--;
-            }}
-          >
-            <ChevronUp />
-          </Button>
-          <span>
-            Page {page} of {pageCount || "—"}
-          </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Next page"
-            disabled={!ready || page >= pageCount || !!error}
-            onClick={() => {
-              if (viewer.current) viewer.current.currentPageNumber++;
-            }}
-          >
-            <ChevronDown />
-          </Button>
-        </div>
-        <div className="zoom-controls">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Zoom out"
-            disabled={!ready || scale <= 25 || !!error}
-            onClick={() => zoom(-1)}
-          >
-            <Minus />
-          </Button>
-          <output aria-label="Zoom level">{scale}%</output>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Zoom in"
-            disabled={!ready || scale >= 400 || !!error}
-            onClick={() => zoom(1)}
-          >
-            <Plus />
-          </Button>
-          <span className="toolbar-divider" />
-          <Button
-            variant="ghost"
-            className="fit-button"
-            aria-pressed={fit}
-            disabled={!ready || !!error}
-            onClick={() => {
-              fitting.current = true;
-              setFit(true);
-              if (viewer.current)
-                viewer.current.currentScaleValue = "page-width";
-            }}
-          >
-            <Columns2 /> Fit width
-          </Button>
-        </div>
-      </div>
       <div className="viewer-stage">
         <div
           ref={container}
@@ -236,6 +172,82 @@ export default function ResumeViewer({ record, editService, connection, jobs = [
           aria-label="Document pages"
         >
           <div ref={pages} className="pdfViewer" />
+        </div>
+        <div className="viewer-toolbar" role="group" aria-label="Preview controls">
+          {pageCount > 1 && (
+            <>
+              <div className="page-controls">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Previous page"
+                  title="Previous page"
+                  disabled={!ready || page <= 1 || !!error}
+                  onClick={() => {
+                    if (viewer.current) viewer.current.currentPageNumber--;
+                  }}
+                >
+                  <ChevronUp />
+                </Button>
+                <span aria-label={`Page ${page} of ${pageCount}`}>
+                  {page} / {pageCount}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Next page"
+                  title="Next page"
+                  disabled={!ready || page >= pageCount || !!error}
+                  onClick={() => {
+                    if (viewer.current) viewer.current.currentPageNumber++;
+                  }}
+                >
+                  <ChevronDown />
+                </Button>
+              </div>
+              <span className="toolbar-divider" aria-hidden="true" />
+            </>
+          )}
+          <div className="zoom-controls">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Zoom out"
+              title="Zoom out"
+              disabled={!ready || scale <= 25 || !!error}
+              onClick={() => zoom(-1)}
+            >
+              <Minus />
+            </Button>
+            <output aria-label="Zoom level">{scale}%</output>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Zoom in"
+              title="Zoom in"
+              disabled={!ready || scale >= 400 || !!error}
+              onClick={() => zoom(1)}
+            >
+              <Plus />
+            </Button>
+            <span className="toolbar-divider" aria-hidden="true" />
+            <Button
+              variant="ghost"
+              className="fit-button"
+              aria-label="Fit width"
+              title="Fit width"
+              aria-pressed={fit}
+              disabled={!ready || !!error}
+              onClick={() => {
+                fitting.current = true;
+                setFit(true);
+                if (viewer.current)
+                  viewer.current.currentScaleValue = "page-width";
+              }}
+            >
+              <Columns2 /> <span>Fit width</span>
+            </Button>
+          </div>
         </div>
         {error ? (
           <div className="viewer-overlay" role="alert">

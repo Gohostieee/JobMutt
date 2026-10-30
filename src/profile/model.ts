@@ -8,6 +8,12 @@ import { experienceEntries } from "@reactive-resume/schema/resume/bullets";
 const envelope = z.object({
   version: z.literal(1),
   id: z.uuid(),
+  name: z
+    .string()
+    .min(1)
+    .max(100)
+    .refine((name) => name.trim() === name)
+    .optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   sectionOrder: z
@@ -23,16 +29,48 @@ export type ProfileRecord = Omit<z.infer<typeof envelope>, "data"> & {
   data: ResumeData;
 };
 
-export function createProfile(): ProfileRecord {
+export function createProfile(name = "My profile"): ProfileRecord {
   const now = new Date().toISOString();
   return {
     version: 1,
     id: crypto.randomUUID(),
+    name,
     createdAt: now,
     updatedAt: now,
     sectionOrder: [],
     data: structuredClone(defaultResumeData),
   };
+}
+
+export function profileName(profile: ProfileRecord): string {
+  return profile.name ?? (profile.data.basics.name.trim() || "My profile");
+}
+
+export interface ProfileCollection {
+  version: 1;
+  activeProfileId: string | null;
+  profiles: ProfileRecord[];
+}
+
+export function readProfileCollection(input: unknown): ProfileCollection {
+  const parsed = z
+    .object({
+      version: z.literal(1),
+      activeProfileId: z.uuid().nullable(),
+      profiles: z.array(z.unknown()),
+    })
+    .parse(input);
+  const profiles = parsed.profiles.map(readProfile);
+  if (
+    new Set(profiles.map((profile) => profile.id)).size !== profiles.length ||
+    (profiles.length === 0
+      ? parsed.activeProfileId !== null
+      : !profiles.some((profile) => profile.id === parsed.activeProfileId))
+  )
+    throw new Error(
+      "The saved profiles contain invalid identities or an invalid selection.",
+    );
+  return { ...parsed, profiles };
 }
 
 export function readProfile(input: unknown): ProfileRecord {
@@ -53,6 +91,7 @@ export function readProfile(input: unknown): ProfileRecord {
 
 export function prepareProfile(draft: ProfileRecord): ProfileRecord {
   const next = structuredClone(draft);
+  if (next.name !== undefined) next.name = next.name.trim();
   for (const entry of experienceEntries(next.data)) {
     entry.bullets = (entry.bullets as string[])
       .map((text) => text.trim())

@@ -159,12 +159,13 @@ export function ImportActivity({
               <br />
               {dateText(attempt.createdAt)}
             </p>
-            {attempt.sourceId && (
+            {(attempt.sources?.length ? attempt.sources : attempt.sourceId ? [{ id: attempt.sourceId, finalUrl: "View this source" }] : []).map((capture) => (
               <button
+                key={capture.id}
                 onClick={async () => {
                   try {
                     setHistoricalSource(
-                      await service.source(run.id, attempt.sourceId!),
+                      await service.source(run.id, capture.id),
                     );
                     setSourceError("");
                   } catch (failure) {
@@ -172,9 +173,9 @@ export function ImportActivity({
                   }
                 }}
               >
-                View this source
+                {capture.finalUrl}
               </button>
-            )}
+            ))}
           </div>
         ))}
       </details>
@@ -187,7 +188,7 @@ export function ImportActivity({
         <details open className="job-captured-source">
           <summary>Source from attempt · {historicalSource.kind}</summary>
           <p className="job-help">
-            Captured {dateText(historicalSource.capturedAt)}
+            Captured {dateText(historicalSource.capturedAt)} · {historicalSource.finalUrl}
           </p>
           <pre>{historicalSource.text}</pre>
         </details>

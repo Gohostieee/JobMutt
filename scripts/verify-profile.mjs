@@ -211,7 +211,7 @@ export async function verifyProfile({
   );
   await click("Keep editing");
   assert.equal(
-    await evaluate("document.querySelector('input').value"),
+    await evaluate("document.getElementById('profile-name').value"),
     "Alex Example",
   );
   await click("Discard changes");
@@ -482,6 +482,58 @@ export async function verifyProfile({
   receipt.checks.push(
     "Keyboard-only Profile navigation, personal-details editing, tab order and Save profile",
   );
+
+  const sourceProfile = await invoke("load_profile");
+  // Relaunching the resume library earlier canonicalizes the upstream resume
+  // fixture. Compare the multi-profile journey against that settled snapshot.
+  const profileResumeBytes = await fs.readFile(resumePath);
+  await click("New profile");
+  await fill("Profile name", "Design", "document.querySelector('[role=dialog]')");
+  await click("Create profile");
+  await until(() => evaluate("!document.querySelector('[role=dialog]') && document.getElementById('profile-label').value==='Design'"), "new named profile");
+  const design = await invoke("load_profile");
+  assert.notEqual(design.id, sourceProfile.id);
+  assert.equal(design.data.basics.name, "");
+  assert.equal(design.data.sections.experience.items.length, 0);
+  await fill("Full name", "Jamie Designer");
+  await fill("Profile name", "Product design");
+  await fill("Current profile", sourceProfile.id);
+  await click("Keep editing");
+  assert.equal(await evaluate("document.getElementById('profile-name').value"), "Jamie Designer");
+  await fill("Current profile", sourceProfile.id);
+  await click("Save and switch");
+  await until(() => evaluate("document.getElementById('active-profile').value===" + JSON.stringify(sourceProfile.id)), "saved and switched profile");
+  assert.deepEqual(await invoke("load_profile"), sourceProfile);
+  await fill("Current profile", design.id);
+  await until(() => evaluate("document.getElementById('profile-name').value==='Jamie Designer'"), "isolated second profile");
+  await fill("Full name", "Discard this draft");
+  await fill("Current profile", sourceProfile.id);
+  await click("Discard and switch");
+  await until(() => evaluate("document.getElementById('active-profile').value===" + JSON.stringify(sourceProfile.id)), "discarded draft and switched");
+  await fill("Current profile", design.id);
+  await until(() => evaluate("document.getElementById('profile-name').value==='Jamie Designer'"), "discard left saved second profile intact");
+  await evaluate("window.scrollTo(0,0)");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await noOverflow();
+  await capture("profiles-switcher-1280x800");
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 740, deviceScaleFactor: 1, mobile: false });
+  await noOverflow();
+  await capture("profiles-switcher-320");
+  await click("New profile");
+  await capture("profiles-create-320");
+  await click("Cancel");
+  await close();
+  await launch();
+  await openProfile();
+  assert.equal(await evaluate("document.getElementById('active-profile').value"), design.id);
+  assert.equal(await evaluate("document.getElementById('profile-label').value"), "Product design");
+  assert.equal(await evaluate("document.getElementById('profile-name').value"), "Jamie Designer");
+  const collection = await invoke("list_profiles");
+  assert.equal(collection.profiles.length, 2);
+  assert.deepEqual(collection.profiles.find(profile => profile.id === sourceProfile.id), sourceProfile);
+  assert.deepEqual(await fs.readFile(resumePath), profileResumeBytes);
+  receipt.checks.push("Multiple named Profiles: blank creation, rename, isolated content, keep editing/save/discard before switching, 1280px/320px controls, and selected Profile restored after native close/relaunch; original Profile and saved resume preserved");
+
   // Exercise the browser repository with real Web Locks in two same-origin contexts.
   // Build only the existing repository module; this test bundle is never shipped.
   const { build } = await import("vite");

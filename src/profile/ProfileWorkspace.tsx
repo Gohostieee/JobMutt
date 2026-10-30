@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { ArrowLeft, LoaderCircle, PawPrint } from "lucide-react";
+import { ArrowLeft, LoaderCircle, PawPrint, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readableError } from "@/resume/repository";
 import {
   createProfile,
   prepareProfile,
   sameProfile,
+  profileName,
+  type ProfileCollection,
   type ProfileRecord,
 } from "./model";
 import type { ProfileRepository } from "./repository";
 import ProfileForm, { type ProfileProblem } from "./ProfileForm";
 import { dateError } from "./ContentFields";
 import { getSection, visibleSections, type Item } from "./sections";
-import { Modal, useNativeClose } from "./controls";
+import { Field, Modal, useNativeClose } from "./controls";
 import type { ResumeDates } from "@reactive-resume/schema/resume/dates";
 import "./profile.css";
 
@@ -71,6 +73,9 @@ export default function ProfileWorkspace({
   const [saved, setSaved] = useState<ProfileRecord | null>(null);
   const [draft, setDraft] = useState<ProfileRecord | null>(null);
   const [initial, setInitial] = useState<ProfileRecord | null>(null);
+  const [profiles, setProfiles] = useState<ProfileRecord[]>([]);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -78,7 +83,7 @@ export default function ProfileWorkspace({
   const [epoch, setEpoch] = useState(0);
   const [problem, setProblem] = useState<ProfileProblem | null>(null);
   const [dialog, setDialog] = useState<
-    | { kind: "leave"; action: () => void }
+    | { kind: "leave"; action: () => void; switching: boolean }
     | { kind: "discard" | "reload" }
     | null
   >(null);
@@ -90,27 +95,34 @@ export default function ProfileWorkspace({
   } | null>(null);
   const alive = useRef(true);
   const dirty = Boolean(draft && !sameProfile(draft, saved ?? initial));
+  const showCollection = useCallback((collection: ProfileCollection) => {
+    const record = collection.profiles.find(
+      (profile) => profile.id === collection.activeProfileId,
+    ) ?? null;
+    const value = record ?? createProfile();
+    setProfiles(collection.profiles);
+    setSaved(record);
+    setDraft(value);
+    setInitial(value);
+    setEpoch((value) => value + 1);
+    setProblem(null);
+    candidate.current = null;
+  }, []);
   const load = useCallback(async () => {
     const token = ++request.current;
     setLoading(true);
     setError("");
     try {
-      const record = await repository.load();
+      const collection = await repository.list();
       if (!alive.current || token !== request.current) return;
-      const value = record ?? createProfile();
-      setSaved(record);
-      setDraft(value);
-      setInitial(value);
-      setEpoch((value) => value + 1);
-      setProblem(null);
-      candidate.current = null;
+      showCollection(collection);
     } catch (cause) {
       if (alive.current && token === request.current)
         setError(readableError(cause, "Your Profile could not be loaded."));
     } finally {
       if (alive.current && token === request.current) setLoading(false);
     }
-  }, [repository]);
+  }, [repository, showCollection]);
   useEffect(() => {
     alive.current = true;
     void load();
@@ -121,14 +133,14 @@ export default function ProfileWorkspace({
   }, [load]);
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => {
-      if (dirty || saving || photoBusy) {
+      if (dirty || saving || photoBusy || profileBusy) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty, saving, photoBusy]);
+  }, [dirty, saving, photoBusy, profileBusy]);
 
   function change(recipe: (current: ProfileRecord) => ProfileRecord) {
     setDraft((current) => (current ? recipe(current) : current));
@@ -137,7 +149,15 @@ export default function ProfileWorkspace({
   }
   function save(): Promise<boolean> {
     if (pending.current) return pending.current;
-    if (!draft || photoBusy) return Promise.resolve(false);
+    if (!draft || photoBusy || profileBusy) return Promise.resolve(false);
+    if (
+      draft.name !== undefined &&
+      (!draft.name.trim() || draft.name.trim().length > 100)
+    ) {
+      setError("Use a profile name between 1 and 100 characters.");
+      document.getElementById("profile-label")?.focus();
+      return Promise.resolve(false);
+    }
     const issue = firstProblem(draft);
     if (issue) {
       setProblem(issue);
@@ -153,6 +173,11 @@ export default function ProfileWorkspace({
         if (alive.current) {
           setSaved(record);
           setDraft(record);
+          setProfiles((profiles) =>
+            profiles.some((profile) => profile.id === record.id)
+              ? profiles.map((profile) => profile.id === record.id ? record : profile)
+              : [...profiles, record],
+          );
           setProblem(null);
           candidate.current = null;
         }
@@ -174,7 +199,8 @@ export default function ProfileWorkspace({
     pending.current = Promise.resolve().then(run);
     return pending.current;
   }
-  function requestLeave(action: () => void) {
+  function requestLeave(action: () => void, switching = false) {
+    if (profileBusy) return;
     if (photoBusy) {
       setError("Wait for the photograph to finish loading before leaving.");
       return;
@@ -185,7 +211,7 @@ export default function ProfileWorkspace({
       });
       return;
     }
-    if (dirty) setDialog({ kind: "leave", action });
+    if (dirty) setDialog({ kind: "leave", action, switching });
     else action();
   }
   useNativeClose(requestLeave);
@@ -199,6 +225,34 @@ export default function ProfileWorkspace({
     setProblem(null);
     setError("");
     setEpoch((value) => value + 1);
+  }
+
+  async function switchProfile(id: string) {
+    setProfileBusy(true);
+    setError("");
+    try {
+      const collection = await repository.activate(id);
+      if (alive.current) showCollection(collection);
+    } catch (cause) {
+      if (alive.current)
+        setError(readableError(cause, "The Profile could not be switched. Your draft has been kept."));
+    } finally {
+      if (alive.current) setProfileBusy(false);
+    }
+  }
+
+  async function addProfile(record: ProfileRecord) {
+    setProfileBusy(true);
+    try {
+      const collection = await repository.create(record);
+      if (alive.current) {
+        showCollection(collection);
+        setCreating(false);
+        setError("");
+      }
+    } finally {
+      if (alive.current) setProfileBusy(false);
+    }
   }
 
   return (
@@ -227,7 +281,7 @@ export default function ProfileWorkspace({
           <p className="eyebrow">YOUR CAREER, IN ONE PLACE</p>
           <h1>Profile</h1>
           <p>
-            Your experience, skills and work. Build it one section at a time.
+            Keep separate career profiles and switch between them here.
           </p>
         </div>
         {loading ? (
@@ -245,90 +299,140 @@ export default function ProfileWorkspace({
             </Button>
           </div>
         ) : (
-          <form
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            {error && (
-              <div className="profile-error" role="alert">
-                <p>{error}</p>
-                {/changed elsewhere/i.test(error) ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setDialog({ kind: "reload" })}
-                  >
-                    Reload saved Profile
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={saving || photoBusy}
-                    onClick={() => void save()}
-                  >
-                    Retry save
-                  </Button>
+          <>
+            <div className="profile-switcher" aria-busy={profileBusy}>
+              <div className="profile-switcher-field">
+                <label htmlFor="active-profile">Current profile</label>
+                <select
+                  id="active-profile"
+                  value={draft.id}
+                  disabled={saving || photoBusy || profileBusy}
+                  onChange={(event) => {
+                    const id = event.target.value;
+                  if (id !== draft.id)
+                    requestLeave(() => void switchProfile(id), true);
+                  }}
+                >
+                {!saved && (
+                  <option value={draft.id}>{profileName(initial ?? draft)}</option>
                 )}
+                {profiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profileName(profile)}
+                  </option>
+                ))}
+                </select>
               </div>
-            )}
-            <fieldset
-              className="profile-form-fields"
-              disabled={saving || photoBusy}
-              inert={saving || photoBusy}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving || photoBusy || profileBusy}
+              onClick={() => requestLeave(() => setCreating(true), true)}
             >
-              <ProfileForm
-                key={epoch}
-                profile={draft}
-                onChange={change}
-                problem={problem}
-                onPhotoBusy={setPhotoBusy}
-              />
-            </fieldset>
-            <footer className="profile-savebar">
-              <div role="status" aria-live="polite">
-                {photoBusy
-                  ? "Loading photograph…"
-                  : saving
-                    ? "Saving…"
-                    : dirty
-                      ? "Unsaved changes"
-                      : saved
-                        ? isTauri()
-                          ? "Saved on this device"
-                          : "Saved in this browser"
-                        : "Start with your personal details"}
-              </div>
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!dirty || saving || photoBusy}
-                  onClick={() => setDialog({ kind: "discard" })}
-                >
-                  Discard changes
-                </Button>
-                <Button
-                  type="submit"
-                  className="primary-action"
-                  disabled={!dirty || saving || photoBusy}
-                >
-                  {saving && <LoaderCircle className="animate-spin" />}Save
-                  profile
-                </Button>
-              </div>
-            </footer>
-          </form>
+                <Plus size={16} /> New profile
+              </Button>
+            {profileBusy && (
+              <span className="profile-help" role="status">Updating profiles…</span>
+            )}
+            </div>
+            <form
+              noValidate
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
+              }}
+            >
+              {error && (
+                <div className="profile-error" role="alert">
+                  <p>{error}</p>
+                  {/changed elsewhere/i.test(error) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setDialog({ kind: "reload" })}
+                    >
+                      Reload saved Profile
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving || photoBusy}
+                      onClick={() => void save()}
+                    >
+                      Retry save
+                    </Button>
+                  )}
+                </div>
+              )}
+              <fieldset
+                className="profile-form-fields"
+                disabled={saving || photoBusy || profileBusy}
+                inert={saving || photoBusy || profileBusy}
+              >
+                <div className="profile-label-field">
+                <Field
+                  id="profile-label"
+                  label="Profile name"
+                    value={draft.name ?? profileName(draft)}
+                    onChange={(name) => change((current) => ({ ...current, name }))}
+                  />
+                <p className="profile-help">
+                  A label to help you find this profile, such as “Engineering” or “Design”.
+                </p>
+                </div>
+                <ProfileForm
+                  key={epoch}
+                  profile={draft}
+                  onChange={change}
+                  problem={problem}
+                  onPhotoBusy={setPhotoBusy}
+                />
+              </fieldset>
+              <footer className="profile-savebar">
+                <div role="status" aria-live="polite">
+                  {photoBusy
+                    ? "Loading photograph…"
+                    : saving
+                      ? "Saving…"
+                      : dirty
+                        ? "Unsaved changes"
+                        : saved
+                          ? isTauri()
+                            ? "Saved on this device"
+                            : "Saved in this browser"
+                          : "Start with your personal details"}
+                </div>
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!dirty || saving || photoBusy || profileBusy}
+                    onClick={() => setDialog({ kind: "discard" })}
+                  >
+                    Discard changes
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="primary-action"
+                    disabled={!dirty || saving || photoBusy || profileBusy}
+                  >
+                    {saving && <LoaderCircle className="animate-spin" />}Save
+                    profile
+                  </Button>
+                </div>
+              </footer>
+            </form>
+          </>
         )}
       </main>
       {dialog && (
         <Modal
           title={
             dialog.kind === "leave"
-              ? "Save your Profile before leaving?"
+              ? dialog.switching
+                ? "Save before switching profiles?"
+                : "Save your Profile before leaving?"
               : dialog.kind === "reload"
                 ? "Reload the saved Profile?"
                 : "Discard your changes?"
@@ -359,7 +463,7 @@ export default function ProfileWorkspace({
                     setDialog(null);
                   }}
                 >
-                  Discard and leave
+                  {dialog.switching ? "Discard and switch" : "Discard and leave"}
                 </Button>
                 <Button
                   type="button"
@@ -371,7 +475,7 @@ export default function ProfileWorkspace({
                     });
                   }}
                 >
-                  Save and leave
+                  {dialog.switching ? "Save and switch" : "Save and leave"}
                 </Button>
               </>
             ) : (
@@ -391,6 +495,70 @@ export default function ProfileWorkspace({
           </div>
         </Modal>
       )}
+      {creating && (
+        <NewProfileDialog
+          busy={profileBusy}
+          onClose={() => setCreating(false)}
+          onCreate={addProfile}
+        />
+      )}
     </div>
+  );
+}
+
+function NewProfileDialog({
+  busy,
+  onClose,
+  onCreate,
+}: {
+  busy: boolean;
+  onClose: () => void;
+  onCreate: (record: ProfileRecord) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const candidate = useRef<ProfileRecord | null>(null);
+  const pending = useRef(false);
+  return (
+    <Modal
+      title="New profile"
+      description="Start with blank career details. Give this profile a name so you can switch back to it."
+      onClose={() => { if (!pending.current) onClose(); }}
+    >
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (pending.current) return;
+          const label = name.trim();
+          if (!label || label.length > 100) {
+            setError("Use a profile name between 1 and 100 characters.");
+            return;
+          }
+          if (candidate.current?.name !== label)
+            candidate.current = createProfile(label);
+          pending.current = true;
+          setError("");
+          void onCreate(candidate.current)
+            .catch((cause) => {
+              setError(readableError(cause, "The Profile could not be created. Try again."));
+            })
+            .finally(() => { pending.current = false; });
+        }}
+      >
+        <fieldset disabled={busy}>
+          <Field label="Profile name" value={name} onChange={setName} autoFocus />
+        </fieldset>
+        {error && <p className="profile-field-error" role="alert">{error}</p>}
+        <div className="profile-dialog-actions">
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy && <LoaderCircle className="animate-spin" />}Create profile
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

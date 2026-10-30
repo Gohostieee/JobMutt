@@ -35,7 +35,7 @@ export async function verifyJobs({
   )
     await click("Use light theme");
   const initial = await invoke("list_imports");
-  const resumed = initial.jobs.length > 0;
+  const resumed = initial.jobs.length > 0 || initial.runs.some(run => run.url.endsWith("fictional-jobmutt-designer"));
   receipt.reusedExistingImport = resumed;
   await capture("jobs-empty-800x600");
   if (!resumed) await click("Import job");
@@ -63,27 +63,52 @@ export async function verifyJobs({
     await fill("job-url", "https://example.com/fictional-jobmutt-designer");
     await click("Have the description? Paste it instead");
   }
-  const source = `FICTIONAL VERIFICATION POSTING. This is synthetic test data, not a real vacancy.
-Job title: Senior Product Designer
-Hiring company: Northstar Studio
-Overview: Design accessible product tools with engineers and researchers.
-Location: Boston, MA. Hybrid, three days per week in the Boston office. Applicants must be eligible to work in Massachusetts.
-Employment type: Full-time. Department: Product. Requisition ID: TEST-DESIGN-104.
-Base salary: USD 120,000 to 150,000 per year. This is employer-stated base salary; bonus and equity are not specified.
-Date posted: 2026-10-21. Application deadline: Not provided.
-Responsibilities: Lead product discovery. Prototype accessible interfaces. Partner with engineering and research.
-Required qualifications: Five years of product design experience. Experience designing accessible interfaces. A portfolio of shipped work.
-Preferred qualifications: Experience in developer tools.
+  const source = `FICTIONAL VERIFICATION POSTING. Synthetic test data, not a real vacancy.
+Job title: Senior Release Engineer
+Hiring company: Example Studio
+Overview: Improve the speed and safety of software delivery for other developers.
+Location: Boston, MA. Hybrid, three office days weekly. Applicants must be eligible to work in Massachusetts.
+Employment type: Full-time. Department: Engineering. Requisition ID: TEST-RELEASE-104.
+Base salary: USD 120,000 to 150,000 per year. Bonus and equity are not specified.
+Date posted: 2026-10-21.
+Responsibilities:
+- Work with colleagues to improve build tooling and deployment automation.
+- Design CI/CD pipelines that protect release quality and security.
+- Lead complicated projects involving several contributors and stakeholders.
+- Join the on-call rota and respond to production alerts for our services.
+- Mentor and coach engineers.
+- Encourage sound engineering practices.
+Required qualifications:
+- At least five years of software engineering experience.
+- Proficiency in Go, Java/Kotlin or another modern language, with knowledge of testing, software quality and engineering best practices.
+- Comfort tackling varied problems across programming languages.
+- Motivation to improve delivery workflows and the developer experience.
+- Interest in using AI efficiently for colleagues and customers.
+- An agile approach focused on usable software.
+Preferred qualifications:
+- Experience managing AWS or other cloud infrastructure.
+- Experience creating CI/CD solutions.
+Our technology stack:
+- Go and Java/Kotlin backend services.
+- GitHub Actions with TypeScript custom actions.
+- PostgreSQL and DynamoDB storage.
+- Backstage developer portal.
+- Extensive AWS integrations.
+- Claude Code and comparable AI tools in everyday development.
+Working expectations: Build scalable and reliable delivery systems; continue learning as our tools change.
 Benefits: Health insurance, retirement plan, and paid leave.
-Application: Apply through https://example.com/apply/TEST-DESIGN-104. Sponsorship is not specified.
-Additional detail: The interview process includes a portfolio discussion. No application has been submitted.`;
+Application: Complete interviews and assessments independently. Live AI tools and transcription bots are prohibited unless we authorize them in advance.
+Apply through https://example.com/apply/TEST-RELEASE-104. Sponsorship is not specified.
+Repeated responsibilities from the same role:
+- Mentor and coach engineers.
+Unrelated recommended vacancy: Data Scientist at Other Company. That OTHER job requires ten years of Python and a PhD. Do not treat it as this vacancy.`;
   if (!resumed) {
     await fill("job-source-text", source);
     await capture("import-dialog-800x600");
     await click("Start import");
   }
   await until(
-    async () => (await invoke("list_imports")).runs.length >= 1,
+    async () => (await invoke("list_imports")).runs.some(run => run.url.endsWith("fictional-jobmutt-designer")),
     "native import acceptance",
     60000,
   );
@@ -92,6 +117,11 @@ Additional detail: The interview process includes a portfolio discussion. No app
   );
   assert.equal(accepted.attempts[0].model, model.model);
   assert.equal(accepted.attempts[0].effort, effort);
+  const retried = resumed && accepted.status !== "succeeded";
+  if (retried) {
+    await invoke("retry_import", { id: accepted.id, request: { id: randomUUID(), url: accepted.url, model: model.model, effort, text: null } });
+  }
+
   await click("Profile");
   await until(
     () => evaluate("!!document.getElementById('profile-name')"),
@@ -118,19 +148,36 @@ Additional detail: The interview process includes a portfolio discussion. No app
   const library = await invoke("list_imports");
   assert.equal(library.jobs.length, 1);
   const saved = library.jobs[0];
-  assert.equal(saved.details.title.value, "Senior Product Designer");
-  assert.equal(saved.details.company.value, "Northstar Studio");
+  assert.equal(saved.details.title.value, "Senior Release Engineer");
+  assert.equal(saved.details.company.value, "Example Studio");
   assert.ok(
     saved.details.compensation.some(
       (component) => component.currency === "USD",
     ),
   );
-  assert.ok(saved.details.facts.some((fact) => fact.category === "required"));
+  const analysis = saved.details.requirementAnalysis;
+  assert.equal(analysis.version, 2);
+  assert.ok(analysis.review.sourceIds.length >= 1);
+  const items = analysis.items;
+  assert.ok(items.some(item => item.category === "required" && /five|5/i.test(item.text)), "experience threshold");
+  const languages = items.filter(item => item.category === "required" && /\bGo\b/.test(item.text));
+  assert.equal(languages.length, 1, "language alternatives stay together");
+  assert.match(languages[0].text, /or/i);
+  assert.match(languages[0].text, /Java|Kotlin/i);
+  assert.ok(items.some(item => item.category === "preferred" && /AWS|cloud/i.test(item.text)));
+  assert.ok(items.some(item => item.category === "technology" && /Backstage/i.test(item.text)));
+  assert.ok(!items.some(item => item.category === "required" && /Backstage|PhD|ten years|10 years/i.test(item.text)), "stack and other vacancies are not prerequisites");
+  assert.ok(items.some(item => item.category === "responsibility" && /mentor/i.test(item.text)), "mentoring duty retained");
+  assert.ok(items.some(item => item.category === "responsibility" && /coach/i.test(item.text)), "coaching duty retained");
+  assert.ok(items.some(item => item.category === "condition" && /AI/i.test(item.text) && /unless|authoriz|permission/i.test(item.text)), "preserve interview exception");
+  receipt.requirementAnalysis = { points: items.length, sources: analysis.review.sourceIds.length, categories: [...new Set(items.map(item => item.category))] };
   const history = await invoke("read_import", { id: accepted.id, after: 0 });
   assert.equal(history.source.kind, "paste");
   assert.ok(history.source.text.includes("FICTIONAL VERIFICATION"));
   assert.ok(history.attempts[0].providerThreadId);
   assert.ok(history.attempts[0].providerTurnId);
+  assert.ok(history.attempts[0].sources.length >= 1);
+  assert.ok(history.events.some(event => event.kind === "tool" && event.status === "completed" && event.text.includes("jobmutt_check_job")), "agent checks its draft using the native validation tool");
   if (!resumed) {
     assert.equal(history.attempts[0].effectiveModel, model.model);
     assert.equal(history.attempts[0].effectiveEffort, effort);
@@ -141,6 +188,9 @@ Additional detail: The interview process includes a portfolio discussion. No app
     effectiveModel: history.attempts[0].effectiveModel ?? null,
     effectiveEffort: history.attempts[0].effectiveEffort ?? null,
     source: "fictional user-supplied text",
+    providerTurns: history.attempts.at(-1).providerTurnIds ?? [],
+    repairedFinals: history.events.filter(event => event.title === "Agent is revising the job record").length,
+    draftChecks: history.events.filter(event => event.kind === "tool" && event.text.includes("jobmutt_check_job")).map(event => ({status:event.status,feedback:event.text})),
     reasoningSummaries: history.events.filter(
       (event) => event.kind === "reasoning",
     ).length,
@@ -149,15 +199,15 @@ Additional detail: The interview process includes a portfolio discussion. No app
   await until(
     () =>
       evaluate(
-        `!![...document.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===${JSON.stringify("Open Senior Product Designer at Northstar Studio")})`,
+        `!![...document.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===${JSON.stringify("Open Senior Release Engineer at Example Studio")})`,
       ),
     "off-page saved job card",
   );
-  await click("Open Senior Product Designer at Northstar Studio");
+  await click("Open Senior Release Engineer at Example Studio");
   await until(
     () =>
       evaluate(
-        "document.querySelector('.job-reading h1')?.textContent==='Senior Product Designer'",
+        "document.querySelector('.job-reading h1')?.textContent==='Senior Release Engineer'",
       ),
     "saved job detail",
   );
@@ -168,6 +218,30 @@ Additional detail: The interview process includes a portfolio discussion. No app
   await capture("job-saved-800x600");
   await resize(1505, 1045);
   await capture("job-saved-target-1505x1045");
+  await evaluate("document.querySelector('.job-requirements').scrollIntoView({block:'start'})");
+  await capture("requirements-desktop");
+  await evaluate("document.querySelector('.job-requirement-point summary').click()");
+  assert.equal(await evaluate("document.querySelector('.job-requirement-point').open"), true);
+  await capture("requirements-source-expanded");
+  await evaluate("document.querySelector('.job-requirement-point summary').focus()");
+  const pressEnter = async () => {
+    await getConnection().send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+    await getConnection().send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+  };
+  await pressEnter();
+  await until(() => evaluate("!document.querySelector('.job-requirement-point').open"), "keyboard collapses source");
+  await pressEnter();
+  await until(() => evaluate("document.querySelector('.job-requirement-point').open"), "keyboard expands source");
+  await evaluate("(() => { const select=document.querySelector('.job-requirements-tools select'); select.value='technology'; select.dispatchEvent(new Event('change',{bubbles:true})); })()");
+  await until(() => evaluate("document.querySelectorAll('.job-requirement-group').length===1 && document.querySelector('.job-requirement-group h3').textContent.includes('Technology')"), "filter requirements");
+  await capture("requirements-tools-filter");
+  await evaluate("(() => { const select=document.querySelector('.job-requirements-tools select'); select.value='all'; select.dispatchEvent(new Event('change',{bubbles:true})); })()");
+  await evaluate("(() => { const input=document.querySelector('.job-requirements-tools input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Backstage'); input.dispatchEvent(new Event('input',{bubbles:true})); })()");
+  await until(() => evaluate("document.querySelectorAll('.job-requirement-point').length===1"), "search requirements");
+  await evaluate("(() => { const input=document.querySelector('.job-requirements-tools input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,''); input.dispatchEvent(new Event('input',{bubbles:true})); })()");
+  await until(() => evaluate("document.querySelectorAll('.job-requirement-group').length>1"), "clear requirement search");
+  receipt.checks.push("Requirement semantics: alternatives, preferences, stack-only tools, independent duties, interview exceptions, and unrelated vacancies; category filtering, quote search, keyboard source expansion, and saved analysis reopening");
+
   await click("Use dark theme");
   await capture("job-saved-dark-1505x1045");
   await resize(420, 800);
@@ -175,7 +249,12 @@ Additional detail: The interview process includes a portfolio discussion. No app
     await evaluate("document.documentElement.scrollWidth > innerWidth+1"),
     false,
   );
+  await evaluate("document.querySelector('.job-requirements').scrollIntoView({block:'start'})");
   await capture("job-saved-dark-420x800");
+  await resize(320, 800);
+  await until(() => evaluate("document.documentElement.scrollWidth <= innerWidth+1"), "320px requirements fit");
+  await capture("requirements-dark-320x800");
+  await resize(420, 800);
   await click("Use light theme");
   const second = await invoke("submit_import", {
     request: {
@@ -215,13 +294,14 @@ Additional detail: The interview process includes a portfolio discussion. No app
   );
   assert.equal((await invoke("list_imports")).jobs.length, 1);
   receipt.checks.push(
-    resumed ? "Restored previously live-qualified Codex result and cancelled receipt; live catalog, settings/source provenance, navigation, and saved-job UI rechecked without repeating extraction" : "Actual Codex catalog and chosen model/effort; native acceptance, streamed activity, Profile/Resumes navigation, evidence-validated saved Job, and late-result cancellation fence",
+    resumed && !retried ? "Restored previously live-qualified Codex result and cancelled receipt; live catalog, settings/source provenance, navigation, and saved-job UI rechecked without repeating extraction" : "Actual Codex catalog and chosen model/effort; native acceptance, streamed activity, Profile/Resumes navigation, evidence-validated saved Job, and late-result cancellation fence",
   );
   await close(true);
   await launch();
   const reopened = await invoke("list_imports");
   assert.equal(reopened.jobs.length, 1);
   assert.equal(reopened.jobs[0].id, saved.id);
+  assert.deepEqual(reopened.jobs[0].details.requirementAnalysis, analysis);
   assert.equal(
     (await invoke("read_import", { id: second.id, after: 0 })).status,
     "cancelled",
@@ -229,11 +309,11 @@ Additional detail: The interview process includes a portfolio discussion. No app
   await until(
     () =>
       evaluate(
-        `!![...document.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===${JSON.stringify("Open Senior Product Designer at Northstar Studio")})`,
+        `!![...document.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===${JSON.stringify("Open Senior Release Engineer at Example Studio")})`,
       ),
     "reopened saved job card",
   );
-  await click("Open Senior Product Designer at Northstar Studio");
+  await click("Open Senior Release Engineer at Example Studio");
   await until(
     () => evaluate("!!document.querySelector('.job-captured-source')"),
     "restored source and activity",
@@ -242,4 +322,46 @@ Additional detail: The interview process includes a portfolio discussion. No app
   receipt.checks.push(
     "Real native close/relaunch preserves the same Job, source, history and cancelled request; 800x600, target 1505x1045, 420x800, and light/dark captures",
   );
+  if (process.env.JOBMUTT_TEST_REAL_JOB_URL) {
+    const real = await invoke("submit_import", { request: { id: randomUUID(), url: process.env.JOBMUTT_TEST_REAL_JOB_URL, model: model.model, effort, text: null } });
+    if (["failed","needs_source","interrupted","cancelled"].includes(real.status)) {
+      await invoke("retry_import", {id:real.id,request:{id:randomUUID(),url:real.url,model:model.model,effort,text:null}});
+    }
+
+    await until(async () => {
+      const run = await invoke("read_import", { id: real.id, after: 0 });
+      if (["failed", "needs_source", "interrupted"].includes(run.status)) throw new Error(`Real URL agent import: ${run.error}`);
+      return run.status === "succeeded";
+    }, "agent investigates the real job URL", 600000);
+    const history = await invoke("read_import", { id: real.id, after: 0 });
+    const job = (await invoke("list_imports")).jobs.find(job => job.importId === real.id);
+    assert.match(job.details.company.value, /toast/i);
+    assert.match(job.details.title.value, /release engineering/i);
+    assert.equal(job.details.requirementAnalysis.version, 2);
+    const points = job.details.requirementAnalysis.items;
+    assert.ok(points.some(item => item.category === "required" && /\b5\b|five/i.test(item.text)), "Toast experience threshold");
+    assert.ok(points.some(item => item.category === "required" && /\bGo\b/.test(item.text) && /\bor\b/i.test(item.text)), "Toast language alternatives");
+    assert.ok(points.some(item => item.category === "preferred" && /AWS|cloud/i.test(item.text)), "Toast cloud preference");
+    assert.ok(points.some(item => item.category === "technology" && /Backstage/i.test(item.text)), "Toast stack tool");
+    assert.ok(points.some(item => item.category === "responsibility" && /on.call/i.test(item.text)), "Toast on-call duty");
+    assert.ok(history.attempts.at(-1).sources.some(source => source.kind === "web"));
+    assert.ok(history.events.some(event => event.kind === "tool" && event.text.includes("jobmutt_fetch_page")));
+    const captures = await Promise.all(history.attempts.at(-1).sources.map(source => invoke("read_import_source", { id: real.id, sourceId: source.id })));
+    receipt.realAgentImport = { url: real.url, title: job.details.title.value, company: job.details.company.value, points: job.details.requirementAnalysis.items.length, sources: captures.map(source => ({ id: source.id, url: source.finalUrl, characters: source.text.length, passages: source.text.split(/\r?\n/).filter(line => line.trim()).length })), webSearchItems: history.events.filter(event => event.title === "Browsing job sources").length };
+    await click("All jobs");
+    await until(() => evaluate(`!![...document.querySelectorAll('button')].find(button => button.getAttribute('aria-label')===${JSON.stringify("Open " + job.details.title.value + " at " + job.details.company.value)})`), "real job card");
+    await click("Open " + job.details.title.value + " at " + job.details.company.value);
+    await until(() => evaluate("!!document.querySelector('.job-requirements')"), "real job requirements view");
+    await resize(1505,1045);
+    await evaluate("document.querySelector('.job-requirements').scrollIntoView({block:'start'})");
+    await capture("real-agent-job-requirements");
+    await evaluate("document.querySelector('.job-requirement-point summary').click()");
+    await capture("real-agent-job-source");
+    await resize(320,800);
+    await evaluate("document.querySelector('.job-requirements').scrollIntoView({block:'start'})");
+    assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth+1"), false);
+    await capture("real-agent-job-320x800");
+    receipt.checks.push("Real Toast URL handled by the import agent without supplied text; sources retrieved, archived, validated, and rendered");
+  }
+
 }

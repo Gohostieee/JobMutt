@@ -5,11 +5,122 @@ fn profile() -> ProfileRecord {
     ProfileRecord {
         version: 1,
         id: "00000000-0000-4000-8000-000000000004".into(),
+        name: None,
         created_at: "2026-10-24T12:00:00.000Z".into(),
         updated_at: "2026-10-24T12:00:00.000Z".into(),
         section_order: vec!["experience".into()],
         data: serde_json::from_str(include_str!("../../tests/fixtures/upstream-sample.json"))
             .unwrap(),
+    }
+}
+
+#[test]
+fn legacy_profile_migrates_without_changing_or_losing_the_original() {
+    let root = tempfile::tempdir().unwrap();
+    let original = profile();
+    let bytes = serde_json::to_vec_pretty(&original).unwrap();
+    let path = root.path().join("profile.json");
+    std::fs::write(&path, &bytes).unwrap();
+    let repository = ProfileRepository::new(root.path().into());
+    assert_eq!(repository.load().unwrap(), Some(original.clone()));
+    assert!(!root.path().join("profiles.json").exists());
+    let mut second = profile();
+    second.id = uuid::Uuid::new_v4().to_string();
+    second.name = Some("Second person".into());
+    repository.create(second.clone()).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    assert_eq!(
+        repository.list().unwrap().profiles,
+        vec![original.clone(), second]
+    );
+    repository.activate(original.id.clone()).unwrap();
+    assert_eq!(
+        ProfileRepository::new(root.path().into()).load().unwrap(),
+        Some(original)
+    );
+}
+
+#[test]
+fn profile_edits_are_isolated_and_do_not_steal_the_active_selection() {
+    let root = tempfile::tempdir().unwrap();
+    let repository = ProfileRepository::new(root.path().into());
+    let first = profile();
+    let mut second = profile();
+    second.id = uuid::Uuid::new_v4().to_string();
+    second.name = Some("Second profile".into());
+    second.data["basics"]["name"] = json!("Second person");
+    repository.create(first.clone()).unwrap();
+    repository.create(second.clone()).unwrap();
+    let mut changed = first.clone();
+    changed.name = Some("Renamed first profile".into());
+    changed.data["basics"]["name"] = json!("First edited");
+    repository
+        .save(changed.clone(), Some(first.clone()))
+        .unwrap();
+    assert_eq!(repository.load().unwrap(), Some(second.clone()));
+    let mut stale = first.clone();
+    stale.data["basics"]["name"] = json!("Stale draft");
+    assert!(repository
+        .save(stale, Some(first))
+        .unwrap_err()
+        .contains("changed elsewhere"));
+    repository.activate(changed.id.clone()).unwrap();
+    assert_eq!(repository.load().unwrap(), Some(changed));
+    assert_eq!(repository.list().unwrap().profiles[1], second);
+    assert!(repository
+        .activate(uuid::Uuid::new_v4().to_string())
+        .is_err());
+}
+
+#[test]
+fn simultaneous_profile_creation_preserves_both_profiles() {
+    let root = tempfile::tempdir().unwrap();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let tasks: Vec<_> = (0..2)
+        .map(|_| {
+            let path = root.path().to_path_buf();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let mut candidate = profile();
+                candidate.id = uuid::Uuid::new_v4().to_string();
+                barrier.wait();
+                ProfileRepository::new(path).create(candidate)
+            })
+        })
+        .collect();
+    for task in tasks {
+        task.join().unwrap().unwrap();
+    }
+    assert_eq!(
+        ProfileRepository::new(root.path().into())
+            .list()
+            .unwrap()
+            .profiles
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn invalid_collection_never_falls_back_to_or_overwrites_the_legacy_profile() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("profile.json"),
+        serde_json::to_vec(&profile()).unwrap(),
+    )
+    .unwrap();
+    let repository = ProfileRepository::new(root.path().into());
+    let path = root.path().join("profiles.json");
+    for bytes in [b"{broken".to_vec(), serde_json::to_vec(&json!({
+        "version": 1, "activeProfileId": uuid::Uuid::new_v4().to_string(), "profiles": [profile()]
+    })).unwrap(), serde_json::to_vec(&json!({
+        "version": 1, "activeProfileId": profile().id, "profiles": [profile(), profile()]
+    })).unwrap()] {
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(repository.list().is_err());
+        assert!(repository.create(profile()).is_err());
+        assert!(repository.save(profile(), None).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
 }
 
@@ -134,7 +245,7 @@ fn atomic_replacement_failure_preserves_previous_bytes_and_retry_succeeds() {
     let repository = ProfileRepository::new(root.path().into());
     let original = profile();
     repository.save(original.clone(), None).unwrap();
-    let path = root.path().join("profile.json");
+    let path = root.path().join("profiles.json");
     let bytes = std::fs::read(&path).unwrap();
     // Permit reads/writes, but deny replacement until this real Windows handle closes.
     let held = std::fs::OpenOptions::new()

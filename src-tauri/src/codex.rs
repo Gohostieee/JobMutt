@@ -123,6 +123,7 @@ struct Rpc {
     messages: mpsc::Receiver<Result<Value, String>>,
     events: VecDeque<Value>,
     next_id: u64,
+    importing: bool,
 }
 impl Drop for Rpc {
     fn drop(&mut self) {
@@ -132,6 +133,12 @@ impl Drop for Rpc {
 }
 impl Rpc {
     fn start(work: &PathBuf) -> Result<Self, String> {
+        Self::start_with_mode(work, false)
+    }
+    fn start_import(work: &PathBuf) -> Result<Self, String> {
+        Self::start_with_mode(work, true)
+    }
+    fn start_with_mode(work: &PathBuf, importing: bool) -> Result<Self, String> {
         std::fs::create_dir_all(work)
             .map_err(|_| "Codex's working folder could not be prepared.")?;
         let mut command = Command::new(executable()?);
@@ -150,11 +157,18 @@ impl Rpc {
             "enable_mcp_apps",
             "codex_apps_mcp_2026_07_28",
         ] {
+            if importing && feature == "code_mode_host" {
+                continue;
+            }
             command.args(["--disable", feature]);
         }
         command.args([
             "-c",
-            "web_search=\"disabled\"",
+            if importing {
+                "web_search=\"live\""
+            } else {
+                "web_search=\"disabled\""
+            },
             "-c",
             "approval_policy=\"never\"",
             "-c",
@@ -226,6 +240,7 @@ impl Rpc {
             messages,
             events: VecDeque::new(),
             next_id: 0,
+            importing,
             #[cfg(windows)]
             _process_job: process_job,
         };
@@ -271,6 +286,9 @@ impl Rpc {
         }
     }
     fn deny_request(&mut self, message: &Value) -> Result<(), String> {
+        if self.importing && message["method"] == "item/tool/call" {
+            return Ok(());
+        }
         if message.get("id").is_some() && message.get("method").is_some() {
             self.send(json!({"id":message["id"],"error":{"code":-32601,"message":"This operation does not permit external tools or approvals."}}))?;
             return Err(
@@ -280,13 +298,21 @@ impl Rpc {
         Ok(())
     }
     fn event(&mut self) -> Result<Option<Value>, String> {
+        self.next_event(false)
+    }
+    fn import_event(&mut self) -> Result<Option<Value>, String> {
+        self.next_event(true)
+    }
+    fn next_event(&mut self, importing: bool) -> Result<Option<Value>, String> {
         if let Some(event) = self.events.pop_front() {
             return Ok(Some(event));
         }
         match self.messages.recv_timeout(Duration::from_millis(100)) {
             Ok(message) => {
                 let message = message?;
-                self.deny_request(&message)?;
+                if !(importing && message["method"] == "item/tool/call") {
+                    self.deny_request(&message)?;
+                }
                 Ok(Some(message))
             }
             Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),

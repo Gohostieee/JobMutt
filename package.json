@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:native": "npm run schema:edits && cargo test --manifest-path src-tauri/Cargo.toml",
-    "schema:edits": "tsx scripts/generate-edit-schema.ts"
+    "schema:edits": "tsx scripts/generate-edit-schema.ts",
+    "migrate:resumes": "node scripts/migrate-resumes.mjs"
   },
   "dependencies": {
     "@bramus/specificity": "^2.4.3",

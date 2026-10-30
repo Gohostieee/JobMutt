@@ -1,0 +1,616 @@
+{
+  "version": 1,
+  "scopeId": "overview",
+  "parentScopeId": null,
+  "graph": {
+    "title": "JobMutt architecture overview",
+    "summary": "JobMutt combines a React frontend with a Tauri Rust backend for a local resume library, reusable career Profile, and Codex-assisted resume edits. This overview groups deeper implementation into expandable subsystems. It distinguishes visible wiring from connections inferred because frontend adapters, rendering implementations, and portions of the Rust source were not supplied.",
+    "nodes": [
+      {
+        "id": "n_4c645e8b32fce15238a5291e",
+        "kind": "frontend",
+        "name": "React application",
+        "responsibility": "Present the resume library, Profile workspace, document viewer, manual editing, and edit-job status.",
+        "explanation": "The frontend entry mounts App. App starts in the library state, initializes replaceable resume and Profile repositories plus an edit service, imports editing and Profile components, and lazily loads ResumeViewer. The visible code checks the Codex connection, polls edit jobs, and refreshes the displayed saved resume after successful changes when manual editing is inactive. Component implementations and the remainder of App are grouped here.",
+        "technologies": [
+          "React 19",
+          "TypeScript",
+          "Tailwind CSS 4",
+          "shadcn/ui",
+          "Tauri JavaScript API"
+        ],
+        "sources": [
+          {
+            "path": "src/main.tsx",
+            "startLine": 1,
+            "endLine": 10,
+            "fingerprint": "60ac020ca32ccb437bc81350bcc3be0e59eaddb83d722ab56376d6e18763ef00"
+          },
+          {
+            "path": "src/App.tsx",
+            "startLine": 23,
+            "endLine": 63,
+            "fingerprint": "8c6585295eb828de70ab3e2d61bcda6f7b6cf2f19d7dfcb0e49d67402e07f37d"
+          },
+          {
+            "path": "src/App.tsx",
+            "startLine": 80,
+            "endLine": 129,
+            "fingerprint": "8c6585295eb828de70ab3e2d61bcda6f7b6cf2f19d7dfcb0e49d67402e07f37d"
+          },
+          {
+            "path": "README.md",
+            "startLine": 3,
+            "endLine": 13,
+            "fingerprint": "41f2ca04b1e7fb3b0c6c35c23a86db79fdae5be0ae9979d1c62971d7e9ffd7fb"
+          }
+        ],
+        "expandable": true,
+        "childScopeId": "scope_n_4c645e8b32fce15238a5291e",
+        "inputs": [
+          "Saved resume records",
+          "Saved Profile",
+          "Edit-job and connection state",
+          "User navigation and editing actions"
+        ],
+        "outputs": [
+          "Library and editing screens",
+          "Resume document presentation",
+          "Repository and edit-service requests"
+        ]
+      },
+      {
+        "id": "n_74acc92bcc22a65286365ec8",
+        "kind": "build tooling",
+        "name": "Development and build configuration",
+        "responsibility": "Generate edit schemas, type-check and bundle the frontend, resolve local modules, and expose desktop development commands.",
+        "explanation": "Package scripts run edit-schema generation before frontend development and production builds. Vite configures React and Tailwind, shared aliases, and a fixed Tauri development port. TypeScript enables strict checking and maps the same document infrastructure. Cargo defines the native package, Tauri build dependency, release settings, and optional verification feature.",
+        "technologies": [
+          "npm",
+          "Vite 8",
+          "TypeScript 6",
+          "tsx",
+          "Tailwind Vite plugin",
+          "Tauri CLI",
+          "Cargo"
+        ],
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 6,
+            "endLine": 15,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 1,
+            "endLine": 40,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          },
+          {
+            "path": "tsconfig.json",
+            "startLine": 23,
+            "endLine": 38,
+            "fingerprint": "fcb1d0b5400134cf47cb7da40dd1b18e96ef77a5193ae5547c39cdcc64861693"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 1,
+            "endLine": 29,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 44,
+            "endLine": 53,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          }
+        ],
+        "expandable": true,
+        "childScopeId": "scope_n_74acc92bcc22a65286365ec8"
+      },
+      {
+        "id": "n_b0c573bf0e3674e1643376b9",
+        "kind": "shared document infrastructure",
+        "name": "Resume contracts and PDF rendering",
+        "responsibility": "Supply the canonical resume contract and adapted template, font, and PDF rendering infrastructure.",
+        "explanation": "Aliases reference vendored Reactive Resume schema, PDF, resume, and utility modules, with local font and Forme primitive adapters. Product documentation describes generating a local vector PDF from canonical ResumeData and displaying it through PDF.js. Vite explicitly accounts for PDF templates imported into a Web Worker. The supplied evidence establishes the intended module locations and documented pipeline, but does not expose their implementation bodies.",
+        "technologies": [
+          "Reactive Resume v6 contract",
+          "Forme",
+          "PDF.js",
+          "Web Workers",
+          "TypeScript"
+        ],
+        "sources": [
+          {
+            "path": "aliases.ts",
+            "startLine": 5,
+            "endLine": 24,
+            "fingerprint": "1238db91bdabf2c89d6ae9d8ce08c654e2da3d1c58e737959d949c86eaf18281"
+          },
+          {
+            "path": "tsconfig.json",
+            "startLine": 7,
+            "endLine": 19,
+            "fingerprint": "fcb1d0b5400134cf47cb7da40dd1b18e96ef77a5193ae5547c39cdcc64861693"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 10,
+            "endLine": 14,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          },
+          {
+            "path": "package.json",
+            "startLine": 20,
+            "endLine": 21,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "package.json",
+            "startLine": 33,
+            "endLine": 37,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "docs/issues/0001-local-resume-library-and-viewer.md",
+            "startLine": 25,
+            "endLine": 29,
+            "fingerprint": "7ff464526af7e76b377381a96e26e7bfcdf5ed8a9902f304fa8c0bfd15c2618a"
+          }
+        ],
+        "expandable": true,
+        "childScopeId": "scope_n_b0c573bf0e3674e1643376b9",
+        "inputs": [
+          "Structured resume data",
+          "Template and page metadata",
+          "Font assets"
+        ],
+        "outputs": [
+          "Canonical document types and validation contracts",
+          "Locally generated vector PDF",
+          "Document rendering primitives"
+        ]
+      },
+      {
+        "id": "n_ee229838bbd4072815f13efa",
+        "kind": "native backend",
+        "name": "Tauri host and native services",
+        "responsibility": "Expose native application commands, manage local records and edit jobs, and own the Codex subprocess integration.",
+        "explanation": "The Rust executable enters jobmutt_lib::run. The library declares commands for Profile loading and saving, resume operations, Codex connection and login, and edit-job operations. Startup constructs separate Profile and resume repositories, a Codex generator, and an edit-job service. Supplied modules show file validation, Profile locking and conflict checks, persisted-job recovery, target resolution, executable discovery, and Codex app-server subprocess setup. These implementations remain grouped within the native subsystem.",
+        "technologies": [
+          "Rust 2021",
+          "Tauri 2",
+          "Serde",
+          "serde_json",
+          "jsonschema",
+          "Codex app-server over stdio",
+          "Windows Job Objects"
+        ],
+        "sources": [
+          {
+            "path": "src-tauri/src/main.rs",
+            "startLine": 4,
+            "endLine": 6,
+            "fingerprint": "969641185cee7eba0eab09589e667b481360993bd6d3651914dc44fa49bf4fbb"
+          },
+          {
+            "path": "src-tauri/src/lib.rs",
+            "startLine": 16,
+            "endLine": 118,
+            "fingerprint": "9f6b429a9857605ba14e59a4229b6df61b42799ccf853e4935e2188223fc61ee"
+          },
+          {
+            "path": "src-tauri/src/lib.rs",
+            "startLine": 120,
+            "endLine": 156,
+            "fingerprint": "9f6b429a9857605ba14e59a4229b6df61b42799ccf853e4935e2188223fc61ee"
+          },
+          {
+            "path": "src-tauri/src/profile.rs",
+            "startLine": 81,
+            "endLine": 141,
+            "fingerprint": "b94c344f978f947fd92bddb6f313e243790f750e9a1d68b57c9010e37eefb322"
+          },
+          {
+            "path": "src-tauri/src/resumes.rs",
+            "startLine": 35,
+            "endLine": 87,
+            "fingerprint": "8de4b7309c1002752bdf045c5b72486b221b062a480055bf44e4f211461a9090"
+          },
+          {
+            "path": "src-tauri/src/resumes.rs",
+            "startLine": 143,
+            "endLine": 154,
+            "fingerprint": "8de4b7309c1002752bdf045c5b72486b221b062a480055bf44e4f211461a9090"
+          },
+          {
+            "path": "src-tauri/src/edit_jobs.rs",
+            "startLine": 63,
+            "endLine": 147,
+            "fingerprint": "50bf3b3bf3a110968a95897db0a4863f7982d4028aba293044951f5063e55725"
+          },
+          {
+            "path": "src-tauri/src/edit_targets.rs",
+            "startLine": 49,
+            "endLine": 126,
+            "fingerprint": "9d6007f1ae5a43b6c2a575a07cf9e2dd44ec180da0f614b0bcf68f38d5c30b3a"
+          },
+          {
+            "path": "src-tauri/src/codex.rs",
+            "startLine": 56,
+            "endLine": 113,
+            "fingerprint": "5da41f8dbba08e173921a7aad2be387d7f7728535a51f74cf8b3ba316d18dee4"
+          },
+          {
+            "path": "src-tauri/src/codex.rs",
+            "startLine": 131,
+            "endLine": 164,
+            "fingerprint": "5da41f8dbba08e173921a7aad2be387d7f7728535a51f74cf8b3ba316d18dee4"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 31,
+            "endLine": 40,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          }
+        ],
+        "expandable": true,
+        "childScopeId": "scope_n_ee229838bbd4072815f13efa",
+        "inputs": [
+          "Resume and Profile records",
+          "Previous record snapshots",
+          "Targeted edit requests",
+          "Codex executable configuration"
+        ],
+        "outputs": [
+          "Repository results and errors",
+          "Edit-job records",
+          "Codex connection information"
+        ],
+        "sideEffects": [
+          "Reads local resume, Profile, and edit-job files",
+          "Creates application storage directories",
+          "Locks Profile storage during saves",
+          "Starts and supervises a Codex subprocess"
+        ]
+      },
+      {
+        "id": "n_f7f191568025ea36d8a84d91",
+        "kind": "verification infrastructure",
+        "name": "Frontend and native verification",
+        "responsibility": "Check frontend workflows, native persistence, and desktop behavior through tests and verification harnesses.",
+        "explanation": "Vitest selects TypeScript and TSX tests using happy-dom and a shared setup file. Package scripts expose frontend and Cargo tests, while Cargo defines an optional native-verification executable. The supplied verification record describes isolated WebView2 launches, persistence checks, PDF rendering, and recovery checks from a historical run. Test and harness implementations are not supplied, and no current execution is established.",
+        "technologies": [
+          "Vitest",
+          "happy-dom",
+          "Testing Library",
+          "Cargo tests",
+          "WebView2",
+          "Native verification executable"
+        ],
+        "sources": [
+          {
+            "path": "vitest.config.ts",
+            "startLine": 1,
+            "endLine": 12,
+            "fingerprint": "ca469afc7cda13d301c42e7484173ccf4207875d3c3233dbf03cfb96eac742d3"
+          },
+          {
+            "path": "package.json",
+            "startLine": 11,
+            "endLine": 13,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "package.json",
+            "startLine": 45,
+            "endLine": 46,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 10,
+            "endLine": 13,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          },
+          {
+            "path": "docs/verification/0001-resume-library.md",
+            "startLine": 3,
+            "endLine": 25,
+            "fingerprint": "31e241d8517b2a1e5a95a231b725e0892b351eef5eb267e12fd6d5088c705059"
+          }
+        ],
+        "expandable": true,
+        "childScopeId": "scope_n_f7f191568025ea36d8a84d91",
+        "outputs": [
+          "Test results",
+          "Native workflow receipts",
+          "Screenshots and extracted PDF text"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_16b202fd210dbd601a5b93a6",
+        "from": "n_f7f191568025ea36d8a84d91",
+        "to": "n_4c645e8b32fce15238a5291e",
+        "kind": "depends-on",
+        "label": "Exercises frontend workflows and recovery",
+        "explanation": "Vitest configures DOM-based TypeScript tests. The historical verification record describes checks using the real App, repository, document schema, and template conversion, with controlled rendering failures.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "vitest.config.ts",
+            "startLine": 8,
+            "endLine": 12,
+            "fingerprint": "ca469afc7cda13d301c42e7484173ccf4207875d3c3233dbf03cfb96eac742d3"
+          },
+          {
+            "path": "docs/verification/0001-resume-library.md",
+            "startLine": 7,
+            "endLine": 8,
+            "fingerprint": "31e241d8517b2a1e5a95a231b725e0892b351eef5eb267e12fd6d5088c705059"
+          }
+        ]
+      },
+      {
+        "id": "e_2316c6d7bbc0e8761cc8ed9d",
+        "from": "n_74acc92bcc22a65286365ec8",
+        "to": "n_4c645e8b32fce15238a5291e",
+        "kind": "reads",
+        "label": "Type-checks and bundles frontend sources",
+        "explanation": "The production script runs schema generation, TypeScript, and Vite. TypeScript includes src, and Vite enables the React and Tailwind plugins.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 7,
+            "endLine": 8,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "tsconfig.json",
+            "startLine": 37,
+            "endLine": 38,
+            "fingerprint": "fcb1d0b5400134cf47cb7da40dd1b18e96ef77a5193ae5547c39cdcc64861693"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 12,
+            "endLine": 18,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          }
+        ]
+      },
+      {
+        "id": "e_5c311859a53226601f6f9c55",
+        "from": "n_f7f191568025ea36d8a84d91",
+        "to": "n_ee229838bbd4072815f13efa",
+        "kind": "depends-on",
+        "label": "Exercises native repositories and desktop workflows",
+        "explanation": "The native test script invokes Cargo tests. The verification record describes temporary-folder repository tests and a harness that launches an embedded-asset executable with isolated storage and WebView2 data.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 13,
+            "endLine": 13,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "src-tauri/Cargo.toml",
+            "startLine": 10,
+            "endLine": 13,
+            "fingerprint": "07d0df71e37df883a5197edf8eca86b76e54e2c1a60d0bcc7b522cf741903f2d"
+          },
+          {
+            "path": "docs/verification/0001-resume-library.md",
+            "startLine": 9,
+            "endLine": 16,
+            "fingerprint": "31e241d8517b2a1e5a95a231b725e0892b351eef5eb267e12fd6d5088c705059"
+          }
+        ]
+      },
+      {
+        "id": "e_5e7009a7f5728e21edcdf53b",
+        "from": "n_ee229838bbd4072815f13efa",
+        "to": "n_b0c573bf0e3674e1643376b9",
+        "kind": "depends-on",
+        "label": "Shares the canonical document validation contract",
+        "explanation": "The native resume repository identifies the canonical TypeScript schema as the payload-validation authority, and Profile validation calls validate_data. A shared contract relationship is inferred; the supplied excerpts do not show schema generation or validate_data resolving the vendored contract.",
+        "evidence": "inferred",
+        "sources": [
+          {
+            "path": "src-tauri/src/resumes.rs",
+            "startLine": 35,
+            "endLine": 39,
+            "fingerprint": "8de4b7309c1002752bdf045c5b72486b221b062a480055bf44e4f211461a9090"
+          },
+          {
+            "path": "src-tauri/src/profile.rs",
+            "startLine": 41,
+            "endLine": 54,
+            "fingerprint": "b94c344f978f947fd92bddb6f313e243790f750e9a1d68b57c9010e37eefb322"
+          },
+          {
+            "path": "package.json",
+            "startLine": 14,
+            "endLine": 14,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          }
+        ]
+      },
+      {
+        "id": "e_6632a20bd466231d1f46f164",
+        "from": "n_74acc92bcc22a65286365ec8",
+        "to": "n_b0c573bf0e3674e1643376b9",
+        "kind": "reads",
+        "label": "Resolves vendored modules and local adapters",
+        "explanation": "Vite consumes the shared alias configuration, which maps Reactive Resume imports to vendored modules and maps fonts and renderer primitives to local adapters. TypeScript supplies corresponding path mappings.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "vite.config.ts",
+            "startLine": 5,
+            "endLine": 5,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          },
+          {
+            "path": "vite.config.ts",
+            "startLine": 16,
+            "endLine": 18,
+            "fingerprint": "18eb63cafa4a34036730ada6125bd884393de63684ef2e0178c4fc118e30f9a6"
+          },
+          {
+            "path": "aliases.ts",
+            "startLine": 5,
+            "endLine": 24,
+            "fingerprint": "1238db91bdabf2c89d6ae9d8ce08c654e2da3d1c58e737959d949c86eaf18281"
+          },
+          {
+            "path": "tsconfig.json",
+            "startLine": 7,
+            "endLine": 19,
+            "fingerprint": "fcb1d0b5400134cf47cb7da40dd1b18e96ef77a5193ae5547c39cdcc64861693"
+          }
+        ]
+      },
+      {
+        "id": "e_959ef3dc12d7822f44ffc414",
+        "from": "n_4c645e8b32fce15238a5291e",
+        "to": "n_ee229838bbd4072815f13efa",
+        "kind": "requests",
+        "label": "Uses native storage and editing services",
+        "explanation": "App initializes frontend repository and edit-service facades, and Rust declares corresponding resume, Profile, connection, and edit-job commands. The connection through Tauri invocation is inferred because the frontend adapter implementations and native command registration are absent.",
+        "evidence": "inferred",
+        "sources": [
+          {
+            "path": "src/App.tsx",
+            "startLine": 24,
+            "endLine": 37,
+            "fingerprint": "8c6585295eb828de70ab3e2d61bcda6f7b6cf2f19d7dfcb0e49d67402e07f37d"
+          },
+          {
+            "path": "src/App.tsx",
+            "startLine": 46,
+            "endLine": 57,
+            "fingerprint": "8c6585295eb828de70ab3e2d61bcda6f7b6cf2f19d7dfcb0e49d67402e07f37d"
+          },
+          {
+            "path": "src-tauri/src/lib.rs",
+            "startLine": 16,
+            "endLine": 118,
+            "fingerprint": "9f6b429a9857605ba14e59a4229b6df61b42799ccf853e4935e2188223fc61ee"
+          }
+        ]
+      },
+      {
+        "id": "e_bffacb59af3a43c37287f31e",
+        "from": "n_74acc92bcc22a65286365ec8",
+        "to": "n_ee229838bbd4072815f13efa",
+        "kind": "calls",
+        "label": "Provides the Tauri development entry",
+        "explanation": "The package exposes the Tauri CLI, and the README instructs starting the native application through npm run tauri dev. The Tauri configuration that connects native builds to frontend assets is not supplied.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "package.json",
+            "startLine": 10,
+            "endLine": 10,
+            "fingerprint": "4b7354713c6c7fbd9dc32dce42dc9a1b575af51ca8dcccf91edafd11a9371716"
+          },
+          {
+            "path": "README.md",
+            "startLine": 19,
+            "endLine": 24,
+            "fingerprint": "41f2ca04b1e7fb3b0c6c35c23a86db79fdae5be0ae9979d1c62971d7e9ffd7fb"
+          }
+        ]
+      },
+      {
+        "id": "e_cdde2db153518e4daa287493",
+        "from": "n_f7f191568025ea36d8a84d91",
+        "to": "n_74acc92bcc22a65286365ec8",
+        "kind": "imports",
+        "label": "Reuses the module alias configuration",
+        "explanation": "Vitest imports aliases.ts and installs those mappings into its resolver, sharing module resolution with the frontend build.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "vitest.config.ts",
+            "startLine": 1,
+            "endLine": 7,
+            "fingerprint": "ca469afc7cda13d301c42e7484173ccf4207875d3c3233dbf03cfb96eac742d3"
+          }
+        ]
+      },
+      {
+        "id": "e_df822c04c8a22b6d22fe4343",
+        "from": "n_4c645e8b32fce15238a5291e",
+        "to": "n_b0c573bf0e3674e1643376b9",
+        "kind": "depends-on",
+        "label": "Uses the documented resume and PDF pipeline",
+        "explanation": "The supplied completion note records implementation of the Reactive Resume contract and rendering pipeline. The viewer description specifies local vector PDF generation and PDF.js display. App lazily imports ResumeViewer; its internal calls are not shown.",
+        "evidence": "source-backed",
+        "sources": [
+          {
+            "path": "docs/issues/0001-local-resume-library-and-viewer.md",
+            "startLine": 11,
+            "endLine": 13,
+            "fingerprint": "7ff464526af7e76b377381a96e26e7bfcdf5ed8a9902f304fa8c0bfd15c2618a"
+          },
+          {
+            "path": "docs/issues/0001-local-resume-library-and-viewer.md",
+            "startLine": 27,
+            "endLine": 29,
+            "fingerprint": "7ff464526af7e76b377381a96e26e7bfcdf5ed8a9902f304fa8c0bfd15c2618a"
+          },
+          {
+            "path": "src/App.tsx",
+            "startLine": 39,
+            "endLine": 44,
+            "fingerprint": "8c6585295eb828de70ab3e2d61bcda6f7b6cf2f19d7dfcb0e49d67402e07f37d"
+          }
+        ]
+      }
+    ],
+    "omissions": [
+      "No boundary context was supplied. External runtimes and packages are described as technologies; no boundary scope IDs have been invented.",
+      "App.tsx stops at line 129 during its polling effect. Complete UI composition, navigation, event handlers, and effect cleanup are unavailable.",
+      "lib.rs stops at line 156 during edit-job construction. Command registration, remaining managed state, worker startup, and final Tauri execution are not visible.",
+      "codex.rs stops at line 164 during subprocess setup. RPC handling, authentication, generation, cancellation, model selection, and effective network behavior are not shown.",
+      "edit_jobs.rs stops at the persist declaration on line 154. Durable writes, submission, processing, publication, cancellation, retry, and undo implementations are absent.",
+      "edit_targets.rs stops inside apply at line 146. Complete replacement validation, schema loading, and rich-text replacement behavior are unavailable.",
+      "profile.rs stops while writing temporary content at line 141. Final synchronization, replacement, and cleanup behavior are not visible.",
+      "resumes.rs stops during open at line 154. Remaining read validation, listing, creation, saving, and migration implementations are absent.",
+      "Frontend repository adapters, edit service, Profile components, viewer, PDF worker, theme controls, and shared UI components lack supplied implementation bodies.",
+      "Vendored Reactive Resume modules are referenced by aliases but have no supplied numbered implementation. Their exact schema and rendering internals cannot be mapped.",
+      "Tauri configuration, capabilities, index.html, styles, generated schemas, font manifests, helper script bodies, and test bodies are not supplied as numbered source.",
+      "Issue, research, and verification coverage is limited to the supplied excerpts. Historical completion and verification reports do not establish a current test run or live Codex connection.",
+      "Browser localStorage and Web Locks behavior is documented in README.md, but the corresponding repository implementations are not supplied."
+    ]
+  },
+  "sourceFingerprint": "c54178504a7f7bb28d601ccbed15d289526a10ece2929dc65d4a92ca6af84134",
+  "configurationFingerprint": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+  "coverage": {
+    "inventoryFiles": 101,
+    "referencedFiles": 18,
+    "truncatedFiles": 13,
+    "omittedFiles": 76
+  },
+  "provenance": {
+    "analyzer": {
+      "driverKind": "codex",
+      "model": "gpt-6.1-sol",
+      "options": [
+        {
+          "id": "reasoningEffort",
+          "value": "xhigh"
+        }
+      ]
+    },
+    "promptVersion": 1
+  }
+}

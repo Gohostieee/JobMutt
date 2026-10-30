@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/tauri.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // Apply the saved appearance before the app loads to avoid a light flash.
+      (() => {
+        let theme;
+        try { theme = localStorage.getItem("jobmutt.theme.v1"); } catch {}
+        document.documentElement.classList.toggle(
+          "dark",
+          theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches),
+        );
+      })();
+    </script>
     <title>JobMutt</title>
   </head>
 

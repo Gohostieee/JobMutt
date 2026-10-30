@@ -4,6 +4,7 @@ import App from "@/App";
 import {
   createBrowserProfileRepository,
   profileStorageKey,
+  profilesStorageKey,
   type ProfileRepository,
 } from "@/profile/repository";
 import { createProfile } from "@/profile/model";
@@ -24,6 +25,108 @@ beforeEach(() => {
     },
   });
   localStorage.clear();
+});
+
+it("migrates a legacy profile without changing its snapshot and preserves it when adding another", async () => {
+  const legacy = createProfile();
+  delete legacy.name;
+  legacy.data.basics.name = "Existing person";
+  const bytes = JSON.stringify(legacy);
+  localStorage.setItem(profileStorageKey, bytes);
+  const repository = createBrowserProfileRepository(localStorage);
+  expect(await repository.load()).toEqual(legacy);
+  expect(localStorage.getItem(profilesStorageKey)).toBeNull();
+  const second = createProfile("Second profile");
+  await repository.create(second);
+  expect((await repository.list()).profiles).toEqual([legacy, second]);
+  expect(localStorage.getItem(profileStorageKey)).toBe(bytes);
+  await repository.activate(legacy.id);
+  expect(await createBrowserProfileRepository(localStorage).load()).toEqual(legacy);
+});
+
+it("merges concurrent additions and edits by identity without changing another window's active profile", async () => {
+  const a = createBrowserProfileRepository(localStorage), b = createBrowserProfileRepository(localStorage);
+  const first = createProfile("First"), second = createProfile("Second");
+  await Promise.all([a.create(first), b.create(second)]);
+  expect((await a.list()).profiles).toHaveLength(2);
+  await b.activate(second.id);
+  const changed = structuredClone(first);
+  changed.data.basics.name = "Edited in another window";
+  await a.save(changed, first);
+  expect(await b.load()).toEqual(second);
+  expect((await b.list()).profiles.find((profile) => profile.id === first.id)).toEqual(changed);
+  await expect(a.save(first, first)).rejects.toThrow("changed elsewhere");
+  await expect(a.activate(crypto.randomUUID())).rejects.toThrow("no longer available");
+  localStorage.setItem(profilesStorageKey, "{broken");
+  await expect(a.create(createProfile())).rejects.toThrow("unreadable");
+  expect(localStorage.getItem(profilesStorageKey)).toBe("{broken");
+});
+
+it("creates named profiles, switches isolated career details, renames them and restores the selection after reopening", async () => {
+  const repository = createBrowserProfileRepository(localStorage);
+  const first = createProfile("Engineering");
+  first.data.basics.name = "Alex Engineer";
+  await repository.save(first, null);
+  const view = render(<App profileRepository={repository} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Profile", exact: true }));
+  await screen.findByRole("combobox", { name: "Current profile" });
+  fireEvent.click(screen.getByRole("button", { name: "New profile", exact: true }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Profile name" }), { target: { value: "Design" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Create profile" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("textbox", { name: "Full name" })).toHaveValue("");
+  const secondId = (await repository.load())!.id;
+  fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Jamie Designer" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Profile name" }), { target: { value: "Product design" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save profile", exact: true }));
+  await screen.findByText("Saved in this browser");
+  fireEvent.change(screen.getByRole("combobox", { name: "Current profile" }), { target: { value: first.id } });
+  await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Full name" })).toHaveValue("Alex Engineer"));
+  fireEvent.change(screen.getByRole("combobox", { name: "Current profile" }), { target: { value: secondId } });
+  await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Full name" })).toHaveValue("Jamie Designer"));
+  view.unmount();
+  render(<App profileRepository={createBrowserProfileRepository(localStorage)} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Profile", exact: true }));
+  expect(await screen.findByRole("textbox", { name: "Full name" })).toHaveValue("Jamie Designer");
+  expect(screen.getByRole("textbox", { name: "Profile name" })).toHaveValue("Product design");
+  expect(screen.getByRole("combobox", { name: "Current profile" })).toHaveValue(secondId);
+});
+
+it("protects dirty drafts on switch, preserves failed saves, then saves or discards only the source profile", async () => {
+  const repository = createBrowserProfileRepository(localStorage);
+  const first = createProfile("First"), second = createProfile("Second");
+  first.data.basics.name = "First saved";
+  second.data.basics.name = "Second saved";
+  await repository.create(first);
+  await repository.create(second);
+  await repository.activate(first.id);
+  let fail = true;
+  render(<App profileRepository={{ ...repository, save: async (...args) => {
+    if (fail) throw new Error("Disk full");
+    return repository.save(...args);
+  } }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Profile", exact: true }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Full name" }), { target: { value: "First draft" } });
+  const switchToSecond = () => fireEvent.change(screen.getByRole("combobox", { name: "Current profile" }), { target: { value: second.id } });
+  switchToSecond();
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  expect(screen.getByRole("combobox", { name: "Current profile" })).toHaveValue(first.id);
+  switchToSecond();
+  fireEvent.click(screen.getByRole("button", { name: "Save and switch" }));
+  await screen.findByText("Disk full");
+  expect(screen.getByRole("textbox", { name: "Full name" })).toHaveValue("First draft");
+  expect((await repository.load())!.id).toBe(first.id);
+  fail = false;
+  switchToSecond();
+  fireEvent.click(screen.getByRole("button", { name: "Save and switch" }));
+  await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Full name" })).toHaveValue("Second saved"));
+  expect((await repository.list()).profiles.find((profile) => profile.id === first.id)!.data.basics.name).toBe("First draft");
+  fireEvent.change(screen.getByRole("textbox", { name: "Full name" }), { target: { value: "Second discarded" } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Current profile" }), { target: { value: first.id } });
+  fireEvent.click(screen.getByRole("button", { name: "Discard and switch" }));
+  await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Full name" })).toHaveValue("First draft"));
+  expect((await repository.list()).profiles.find((profile) => profile.id === second.id)!.data.basics.name).toBe("Second saved");
 });
 
 it("coordinates competing saves and first-save races through the browser storage boundary", async () => {
@@ -233,6 +336,7 @@ it("retains the complete draft after a failed save and safely saves before leavi
   const repository = createBrowserProfileRepository(localStorage);
   let fail = true;
   const failing: ProfileRepository = {
+    ...repository,
     load: repository.load,
     save: async (...args) => {
       if (fail) throw new Error("Disk full");
@@ -335,6 +439,7 @@ it("reconciles a lost save acknowledgment and protects malformed saved records",
   render(
     <App
       profileRepository={{
+        ...repository,
         load: repository.load,
         save: async (...args) => {
           const saved = await repository.save(...args);

@@ -15,6 +15,7 @@ import {
   FileText,
   LoaderCircle,
   PawPrint,
+  PencilLine,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -22,6 +23,8 @@ import {
 import { Button } from "@/components/ui/button";
 import ProfileWorkspace from "@/profile/ProfileWorkspace";
 import { createDefaultProfileRepository, type ProfileRepository } from "@/profile/repository";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import ExperienceEditor from "@/resume/ExperienceEditor";
 import { createDefaultEditService, jobLabel, type Connection, type EditJob, type EditService } from "@/resume/edit-service";
 import { EditActivity } from "@/resume/EditActivity";
 import {
@@ -58,8 +61,10 @@ export default function App({
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [libraryError, setLibraryError] = useState("");
   const [screen, setScreen] = useState<Screen>({ kind: "library" });
+  const [editing, setEditing] = useState(false);
   const currentScreen = useRef(screen);
-  currentScreen.current = screen;
+  const manualEditing = useRef(editing);
+  currentScreen.current = screen; manualEditing.current = editing;
   const knownJobs = useRef(new Map<string, string>());
   const jobsRequest = useRef(0);
   const [creating, setCreating] = useState(false);
@@ -89,11 +94,11 @@ export default function App({
   const loadSavedChange = useCallback(async (id: string) => {
     void refresh();
     const current = currentScreen.current;
-    if (current.kind !== "viewer" || current.record.id !== id) return;
+    if (manualEditing.current || current.kind !== "viewer" || current.record.id !== id) return;
     const request = selectionRequest.current;
     try {
       const record = await repository.open(id);
-      if (request === selectionRequest.current && currentScreen.current.kind === "viewer" && currentScreen.current.record.id === id)
+      if (request === selectionRequest.current && !manualEditing.current && currentScreen.current.kind === "viewer" && currentScreen.current.record.id === id)
         setScreen({ kind: "viewer", record });
     } catch (error) { setJobsError(readableError(error, "The saved change could not be reopened.")); }
   }, [repository, refresh]);
@@ -145,6 +150,7 @@ export default function App({
   }, [screen.kind, library]);
 
   async function open(id: string) {
+    setEditing(false);
     const request = ++selectionRequest.current;
     returnFocus.current = id;
     setScreen({ kind: "loading", id });
@@ -188,6 +194,7 @@ export default function App({
     }
   }
   function back() {
+    setEditing(false);
     restoreFocus.current = true;
     selectionRequest.current++;
     setScreen({ kind: "library" });
@@ -201,46 +208,87 @@ export default function App({
       className={`app-shell ${screen.kind === "library" ? "" : "app-shell-viewer"}`}
     >
       <header className="app-header">
-        <a
-          className="brand"
-          href="#"
-          onClick={(event) => {
-            event.preventDefault();
-            back();
-          }}
-          aria-label="JobMutt home"
-        >
-          <span className="brand-mark">
-            <PawPrint size={21} aria-hidden="true" />
-          </span>
-          <span>
-            JobMutt<span className="brand-dot">.</span>
-          </span>
-        </a>
-        <div className="device-note">
-          <span className="status-dot" />
-          <span>
-            {isTauri()
-              ? "Saved on this device"
-              : "Browser preview · separate library"}
-          </span>
-        </div>
-        <div className="codex-control">
-          <Button size="sm" variant="outline" aria-expanded={connectionOpen} onClick={() => setConnectionOpen((open) => !open)}>
-            {connection.status === "checking" && <LoaderCircle size={14} className="animate-spin" />}
-            {connection.status === "ready" ? "Codex connected" : connection.status === "checking" ? "Checking Codex" : "Connect Codex"}
-          </Button>
-          {connectionOpen && <div className="codex-panel" role="region" aria-label="Codex connection">
-            <strong>Codex connection</strong><p role="status">{connection.message}</p>
-            <p>Selected resume text is sent to Codex when you request a change. Saved documents stay on this device.</p>
-            {connection.status === "signed_out" && <Button size="sm" onClick={async () => {
-              try { await editService.login(); setConnection({ ...connection, message: "Complete sign-in in your browser, then check connection." }); }
-              catch (error) { setConnection({ ...connection, message: readableError(error, "Sign-in could not start.") }); }
-            }}>Sign in to Codex</Button>}
-            {connection.status === "missing" && <a href="https://developers.openai.com/codex/cli" target="_blank" rel="noreferrer">Install Codex CLI</a>}
-            <Button size="sm" variant="outline" disabled={connection.status === "checking"} onClick={() => void checkConnection()}>Check connection</Button>
-            <Button size="sm" variant="ghost" onClick={() => setConnectionOpen(false)}>Close</Button>
-          </div>}
+        {screen.kind === "library" ? (
+          <>
+            <a
+              className="brand"
+              href="#"
+              onClick={(event) => {
+                event.preventDefault();
+                if (!editing) back();
+              }}
+              aria-label="JobMutt home"
+            >
+              <span className="brand-mark">
+                <PawPrint size={21} aria-hidden="true" />
+              </span>
+              <span>
+                JobMutt<span className="brand-dot">.</span>
+              </span>
+            </a>
+            <div className="device-note">
+              <span className="status-dot" />
+              <span>
+                {isTauri()
+                  ? "Saved on this device"
+                  : "Browser preview · separate library"}
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="back-button"
+              aria-label="My resumes"
+              title="Back to my resumes"
+              onClick={back}
+              disabled={editing}
+            >
+              <ArrowLeft />
+            </Button>
+            <h1
+              className="document-title"
+              title={screen.kind === "viewer" ? screen.record.name : undefined}
+            >
+              {screen.kind === "viewer"
+                ? screen.record.name
+                : screen.kind === "loading"
+                  ? "Opening resume…"
+                  : "Resume unavailable"}
+            </h1>
+            {screen.kind === "viewer" && !editing && (
+              <Button
+                className="document-edit"
+                aria-label="Edit work experience"
+                title="Edit work experience"
+                onClick={() => setEditing(true)}
+              >
+                <PencilLine /> <span>Edit</span>
+              </Button>
+            )}
+          </>
+        )}
+        <div className="header-actions">
+          <ThemeToggle />
+          <div className="codex-control">
+            <Button size="sm" variant="outline" aria-expanded={connectionOpen} onClick={() => setConnectionOpen((open) => !open)}>
+              {connection.status === "checking" && <LoaderCircle size={14} className="animate-spin" />}
+              {connection.status === "ready" ? "Codex connected" : connection.status === "checking" ? "Checking Codex" : "Connect Codex"}
+            </Button>
+            {connectionOpen && <div className="codex-panel" role="region" aria-label="Codex connection">
+              <strong>Codex connection</strong><p role="status">{connection.message}</p>
+              <p>Selected resume text is sent to Codex when you request a change. Saved documents stay on this device.</p>
+              {connection.status === "signed_out" && <Button size="sm" onClick={async () => {
+                try { await editService.login(); setConnection({ ...connection, message: "Complete sign-in in your browser, then check connection." }); }
+                catch (error) { setConnection({ ...connection, message: readableError(error, "Sign-in could not start.") }); }
+              }}>Sign in to Codex</Button>}
+              {connection.status === "missing" && <a href="https://developers.openai.com/codex/cli" target="_blank" rel="noreferrer">Install Codex CLI</a>}
+              <Button size="sm" variant="outline" disabled={connection.status === "checking"} onClick={() => void checkConnection()}>Check connection</Button>
+              <Button size="sm" variant="ghost" onClick={() => setConnectionOpen(false)}>Close</Button>
+            </div>}
+          </div>
         </div>
       </header>
       {jobsError && <div className="jobs-error" role="alert">{jobsError}<Button size="sm" variant="ghost" onClick={() => void refreshJobs()}>Retry loading changes</Button></div>}
@@ -426,20 +474,18 @@ export default function App({
         </main>
       ) : (
         <main className="document-main">
-          <div className="document-heading">
-            <Button variant="ghost" className="back-button" onClick={back}>
-              <ArrowLeft /> My resumes
-            </Button>
-            {screen.kind === "viewer" && (
-              <>
-                <h1>{screen.record.name}</h1>
-                <span className="sample-badge">Sample details</span>
-              </>
-            )}
-          </div>
           {screen.kind === "viewer" && <EditActivity record={screen.record} service={editService}
             jobs={jobs.filter((job) => job.resumeId === screen.record.id)} onChange={refreshJobs} />}
-          {screen.kind === "viewer" ? (
+          {screen.kind === "viewer" && editing ? (
+            <ExperienceEditor key={screen.record.id} record={screen.record}
+              onCancel={() => setEditing(false)}
+              onSave={async (draft) => {
+                const saved = await repository.save(draft, screen.record);
+                setScreen({ kind: "viewer", record: saved });
+                setEditing(false);
+                void refresh();
+              }} />
+          ) : screen.kind === "viewer" ? (
             <Suspense
               fallback={
                 <div className="state-panel" role="status">

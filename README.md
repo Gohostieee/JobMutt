@@ -2,13 +2,15 @@
 
 A local job and resume workspace using Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and shadcn/ui.
 
-JobMutt opens to **My jobs**. **Import job** accepts a public posting URL, an available Codex model, and its supported thinking level. The desktop app captures the posting, extracts source-backed details, and saves the opportunity locally. **Resumes** keeps the existing library and PDF viewer available; **Profile** holds reusable career information.
+JobMutt opens to **My jobs**. **Import job** accepts a public posting URL, an available Codex model, and its supported thinking level. A Codex import agent investigates the URL, retrieves the posting, extracts source-backed details, and returns the opportunity for native validation and local saving. **Resumes** keeps the existing library and PDF viewer available; **Profile** holds reusable career information.
 
 ## Job import
 
 Install and sign in to the Codex CLI, then choose **Import job**. Imports continue while navigating between jobs, Profile, and Resumes. Activity shows actual acquisition/extraction/save stages, Codex commentary and readable reasoning summaries when supplied, reported settings and token usage, errors, sources, and attempt history. A summary is not a complete internal reasoning trace, and some models supply none.
 
-Job details preserve original compensation wording and units, posted dates separately from import time, required versus preferred qualifications, source evidence, and explicit unknowns. Blocked, login-protected, ambiguous, or JavaScript-only pages offer a paste-text fallback. Pasted content is labeled as supplied text. This first slice does not use browser sessions, submit applications, or generate resumes from jobs.
+Job details preserve original compensation wording and units, posted dates separately from import time, required versus preferred qualifications, source evidence, and explicit unknowns. The agent can use live web search, inspect relevant links, and try another source when retrieval fails. If available methods cannot recover the selected vacancy, it explains the limitation and offers a paste-text fallback. Pasted content is labeled as supplied text. This first slice does not use browser sessions, submit applications, or generate resumes from jobs.
+
+New imports also break down every captured expectation under **What they're looking for**: required qualifications, preferences, responsibilities, technologies, conditions/application rules, and other expectations. Filter categories, search points and source wording, or expand a point to read its evidence. The bundled [job-import skill](src-tauri/skills/job-import/SKILL.md) guides the agent's investigation and review. Retrieval tools archive cited pages; a draft-check tool lets the agent repair schema/citation errors before returning. JobMutt validates the final record and source quotations before saving. Large pages are read in chunks, without a global passage-count gate. Older saved formats remain readable. See the [agent import process](docs/issues/0007-agent-owned-job-import.md).
 
 Cancel fences late results from saving. Retry records a new attempt with selectable settings and retained source history. Closing the native process interrupts active inference; reopening reconciles committed jobs and preserves interrupted work for explicit retry. Saved jobs remain readable offline. Only one native process may own a given import store at a time.
 
@@ -22,7 +24,9 @@ Open **Profile** from the main navigation to maintain reusable career informatio
 
 **Save profile** saves all sections together. **Discard changes** restores the saved version, and leaving with edits offers save, discard, or keep editing. Incomplete profiles are allowed. Photograph bytes are embedded with the Profile so they remain available offline. Saved resumes stay independent.
 
-Native storage is %LOCALAPPDATA%\com.jobmutt.app\profile\profile.json; browser previews use their separate Profile namespace. Debug builds accept an absolute JOBMUTT_TEST_PROFILE_DIR for isolated verification. Browser saves require a current browser with Web Locks support to coordinate concurrent tabs.
+Use **New profile** to add a named profile with blank career details. **Current profile** switches between saved profiles; **Profile name** lets you rename the one you are editing. Switching with unsaved changes offers save, discard, or keep editing. Each profile saves its own details, and the last selected profile opens again after restarting the app.
+
+Native storage is %LOCALAPPDATA%\com.jobmutt.app\profile\profiles.json. Existing profile.json data is carried forward on the first successful write, with the original file kept intact. Browser previews use their separate Profile namespace and migrate their original single-profile data in the same way. Debug builds accept an absolute JOBMUTT_TEST_PROFILE_DIR for isolated verification. Browser saves require a current browser with Web Locks support to coordinate concurrent tabs.
 
 See [issue 0004](docs/issues/0004-modular-career-profile.md) and the [Profile verification record](docs/verification/0004-modular-profile.md).
 
@@ -83,7 +87,7 @@ The native harness is Windows-only. Its default journey drives a copy of the rea
 
 The Profile journey uses an independently isolated Profile directory, checks editing and normal desktop close/relaunch, and covers photographs, keyboard focus, responsive layouts, long profiles, and browser save coordination. Its screenshots and receipt are saved under .verification/native-profile.
 
-The Jobs journey uses isolated import storage and the real connected Codex account with fictional pasted posting text. It checks model/effort, live activity, navigation, saved evidence, cancellation and relaunch. Its screenshots and receipt are saved under `.verification/native-jobs`; running it starts a live inference request. See [Job import verification](docs/verification/0005-job-import.md).
+The Jobs journey uses isolated import storage and the real connected Codex account with fictional pasted posting text. It checks model/effort, live activity, navigation, saved evidence, cancellation and relaunch. Set `JOBMUTT_TEST_REAL_JOB_URL` to also qualify a real URL without supplied text. Its screenshots and receipt are saved under `.verification/native-jobs`; running it starts a live inference request. See [agent import verification](docs/verification/0007-agent-owned-job-import.md).
 
 See [issue 0001](docs/issues/0001-local-resume-library-and-viewer.md) and its [verification record](docs/verification/0001-resume-library.md).
 

@@ -37,6 +37,32 @@
 .profile-page-heading {
   margin-bottom: 32px;
 }
+.profile-switcher {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.profile-switcher-field {
+  display: grid;
+  gap: 7px;
+  flex: 1 1 220px;
+  max-width: 360px;
+  min-width: 0;
+}
+.profile-switcher-field label {
+  font-size: 12px;
+  font-weight: 540;
+}
+.profile-label-field {
+  max-width: 480px;
+  margin-bottom: 28px;
+  display: grid;
+  gap: 7px;
+}
 .profile-page-heading h1 {
   font-size: 34px;
   font-weight: 620;
