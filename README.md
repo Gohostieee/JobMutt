@@ -60,6 +60,95 @@ Creation publishes a fully written file without replacing existing IDs. Retrying
 
 For isolated development runs, debug builds accept an absolute `JOBMUTT_TEST_RESUME_DIR`. Release builds ignore this override. The native verification harness creates its own temporary folder and fresh WebView2 profile.
 
+## Local CLI for agents
+
+Install the command and run it from a shell. You don't need to open the desktop app to use the local workspace:
+
+```bash
+npm run cli:install
+jobmutt --help
+jobmutt status
+jobmutt profiles list
+jobmutt resumes list
+jobmutt jobs list
+```
+
+The installer builds a release executable and installs `jobmutt` into `~/.local/bin` on Linux/macOS, or `%LOCALAPPDATA%\Programs\JobMutt\bin` on Windows. If that directory is outside PATH, the installer prints its location. For a development build, use `npm run cli:install -- --debug`. You can also run commands from the checkout using `npm run cli -- profiles list`.
+
+With the app closed, the CLI opens the same local stores directly and exits when the command finishes. It doesn't start the app or a background JobMutt process. When the app owns the workspace, the CLI automatically uses its private local IPC socket (a named pipe on Windows) so its workers and open views share the same state. If the workspace is busy and the app isn't accepting connections, retry rather than pointing the CLI at a different workspace. The browser preview has separate storage and does not accept CLI commands. `jobmutt status` succeeds in either mode; `connected` reports whether the CLI reached the desktop app.
+
+Every data command writes one JSON object to stdout: `{ "ok": true, "result": ... }`, or `{ "ok": false, "error": "..." }` with exit code 1. Add `--pretty` for readable JSON. Use `jobmutt commands` to discover every command, its machine operation name, and JSON input schema. `jobmutt schema` returns the canonical resume/profile data schema, empty data template, and record envelopes.
+
+```bash
+jobmutt commands --pretty
+jobmutt schema > schema.json
+jobmutt profiles get <profile-id>
+jobmutt resumes get <resume-id>
+jobmutt jobs get <job-id>
+jobmutt imports get <import-id>
+jobmutt imports source <import-id> <source-id>
+jobmutt profiles save --input profile-change.json
+jobmutt resumes save --input resume-change.json
+jobmutt profiles create --input - < new-profile.json
+jobmutt call read_import --json '{"id":"<import-id>","after":10}'
+```
+
+JSON input must match the selected command's argument schema. `profiles create` takes `{ "candidate": <full-profile-record> }`; `resumes create` takes `{ "record": <full-resume-record> }`. Saves take the changed `candidate` or `record` plus `previous`, containing the exact previously read record. Preserve all fields and identities and update `updatedAt` using a UTC timestamp. A conflict requires rereading and reapplying the intended change. Delete commands take `{ "previous": <full-record> }` and also reject stale snapshots. For example, with `jq`:
+
+```bash
+jobmutt profiles get <profile-id> > before.json
+jq '{previous: .result, candidate: (.result | .name = "Updated career" | .updatedAt = (now | todateiso8601))}' before.json > profile-change.json
+jobmutt profiles save --input profile-change.json
+```
+
+Available command groups cover the entire workspace:
+
+- `profiles`: list, active, get, activate, create, save, delete.
+- `resumes`: list, get, create, from-profile, save, migrate (keeps a legacy backup), delete, check, preview, export.
+- `jobs`: list and get, including full requirements and archived source references.
+- `imports`: capabilities, list, get, source, submit, cancel, retry.
+- `resume-imports`: capabilities, list, submit, cancel. Extraction results are drafts until saved with `profiles create`.
+- `edits`: list, submit, cancel, retry, undo; `connection` checks the existing Codex connection.
+
+Direct profile and resume reads and writes (including migration and deletion), saved jobs, import history and sources, edit history, cancellation, and checked undo work with the app closed. `connection` and both `capabilities` commands can check the installed Codex CLI without opening JobMutt. Help, command discovery, and schemas need neither app nor saved data.
+
+Open the desktop app for `resumes from-profile`, `resumes check`, `resumes preview`, and `resumes export`: the app's webview provides the canonical conversion and rendering. Import and edit `submit` and `retry` commands also need the app open because its workers continue processing after the command returns. Choose models and thinking levels from the corresponding `capabilities` command. New records and submissions need UUID identities. Job commands take job IDs; import commands take import IDs. All writes retain canonical validation and conflict checks. With the app open, resume views and clean Profile forms refresh after direct CLI changes; unsaved Profile drafts are kept and show a reload notice.
+
+To create and finish a resume through the CLI:
+
+```bash
+jobmutt resumes from-profile <profile-id> --name "Application resume" --format letter
+jobmutt resumes check <resume-id>
+jobmutt resumes preview <resume-id> ./application-review
+jobmutt resumes export <resume-id> ./application.pdf
+```
+
+Profile conversion runs in the desktop app, keeps the source profile independent, and excludes private notes and cover-letter sections. Supply `--id <uuid>` before the first request when you need a known identity for retry reconciliation; otherwise the CLI generates one. `--name`, `--format`, `--id`, and `--output` also work through the corresponding JSON properties.
+
+Check, preview, and export use the running app's renderer in both development and packaged builds. A preview creates a new directory containing the exact generated `resume.pdf`, numbered page images, and `report.json`. Reports identify the saved revision, PDF SHA-256 digest, extracted page text, blank pages, page-bound violations, and visible PDFKit content missing from the PDF. Legacy templates report their reduced completeness coverage. Check and preview return exit code 2 for failed document checks, while preview retains its artifacts for inspection. Rendering and command errors return exit code 1. Inspect every page image and verify career claims before treating a resume as finished; automatic checks do not certify factual accuracy or visual approval.
+
+Export blocks failed checks and writes atomically. Existing files are protected unless `--overwrite` is supplied. Preview directories are always new, keeping the PDF, report, and images from different revisions together. If the saved resume changes during rendering, the command rejects the stale result. The preview's PDF is already suitable for delivery after review.
+
+The installer also installs the maintained [JobMutt CLI skill](skills/jobmutt-cli/SKILL.md) into the shared local skills directory and refreshes an existing Codex-specific installation. It includes the full content-to-reviewed-PDF workflow.
+
+The app manages `cli/connection.json` inside its application-local data directory. Local access credentials are discovered by the CLI automatically, kept owner-only on Unix, and replaced at every app launch. The bridge opens no network port. `JOBMUTT_DATA_DIR` selects an absolute data root for both the app and CLI; `--data-dir <absolute-path>` overrides it for a single CLI invocation. Without either override the CLI uses the normal desktop data root. Existing debug-only per-store test overrides apply to both when set in their environments.
+
+CLI integration tests use isolated local data and fixture providers:
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml --test cli
+```
+
+The classic-serif template needs a locally licensed Georgia Bold font. Before building the desktop renderer or running PDF workflow tests, run `node scripts/prepare-resume-fonts.mjs /path/to/georgiab.ttf`. The font is kept out of Git. Existing templates and the single-column PDFKit template do not require it.
+
+For the real renderer and file-output journey, build the bundled verification app, then run the cross-platform CLI verifier. It opens its own app instance with temporary data, exercises creation, checking, page previews, export, edits, and failure handling, then closes that instance. Its receipt and page images stay under `.verification/cli-workflow`.
+
+```bash
+npm run build
+cargo build --manifest-path src-tauri/Cargo.toml --features native-verification --bin jobmutt-verification --bin jobmutt-cli
+node scripts/verify-cli-workflow.mjs
+```
+
 ## Build
 
 ```powershell

@@ -48,7 +48,7 @@ impl ProfileRepository {
         }
     }
 
-    fn validate(record: &ProfileRecord) -> Result<(), String> {
+    pub(crate) fn validate(record: &ProfileRecord) -> Result<(), String> {
         if record.version != 1 {
             return Err(
                 "This Profile uses an unsupported version. Its data was left intact.".into(),
@@ -271,5 +271,27 @@ impl ProfileRepository {
         }
         self.publish(&collection)?;
         Ok(candidate)
+    }
+
+    pub fn delete(&self, previous: ProfileRecord) -> Result<ProfileCollection, String> {
+        let _lock = self.lock()?;
+        let mut collection = self.list()?;
+        let index = collection
+            .profiles
+            .iter()
+            .position(|profile| profile.id == previous.id)
+            .ok_or("Profile not found.")?;
+        if collection.profiles[index] != previous {
+            return Err("This Profile changed elsewhere. Reload it before deleting.".into());
+        }
+        collection.profiles.remove(index);
+        if collection.active_profile_id.as_ref() == Some(&previous.id) {
+            collection.active_profile_id = collection
+                .profiles
+                .first()
+                .map(|profile| profile.id.clone());
+        }
+        self.publish(&collection)?;
+        Ok(collection)
     }
 }

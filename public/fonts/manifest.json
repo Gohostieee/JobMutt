@@ -47,5 +47,11 @@
     "500": "/fonts/noto-emoji-113a0ec5fcae.ttf",
     "600": "/fonts/noto-emoji-7745f72db412.ttf",
     "700": "/fonts/noto-emoji-00af59900cd9.ttf"
+  },
+  "Libre Baskerville": {
+    "400": "/fonts/libre-baskerville-135ef2f7ebfb.ttf",
+    "700": "/fonts/libre-baskerville-651076fb25bf.ttf",
+    "400italic": "/fonts/libre-baskerville-d7b8cc44f6c3.ttf",
+    "700italic": "/fonts/libre-baskerville-983db1da9142.ttf"
   }
 }

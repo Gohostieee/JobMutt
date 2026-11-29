@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { ArrowLeft, LoaderCircle, PawPrint, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useWorkspaceChanges } from "@/lib/workspace-events";
 import { readableError } from "@/resume/repository";
 import {
   createProfile,
@@ -131,6 +132,14 @@ export default function ProfileWorkspace({
       request.current++;
     };
   }, [load]);
+  useWorkspaceChanges(({ domain }) => {
+    if (domain !== "profiles") return;
+    if (dirty || saving || photoBusy || profileBusy) {
+      setError("This Profile changed elsewhere. Reload the saved Profile before saving your draft.");
+    } else {
+      void load();
+    }
+  });
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => {
       if (dirty || saving || photoBusy || profileBusy) {

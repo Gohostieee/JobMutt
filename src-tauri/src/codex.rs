@@ -13,6 +13,7 @@ use std::{
 };
 
 mod import;
+mod profile_import;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -133,12 +134,15 @@ impl Drop for Rpc {
 }
 impl Rpc {
     fn start(work: &PathBuf) -> Result<Self, String> {
-        Self::start_with_mode(work, false)
+        Self::start_with_mode(work, false, false)
     }
     fn start_import(work: &PathBuf) -> Result<Self, String> {
-        Self::start_with_mode(work, true)
+        Self::start_with_mode(work, true, true)
     }
-    fn start_with_mode(work: &PathBuf, importing: bool) -> Result<Self, String> {
+    fn start_resume_import(work: &PathBuf) -> Result<Self, String> {
+        Self::start_with_mode(work, true, false)
+    }
+    fn start_with_mode(work: &PathBuf, importing: bool, web: bool) -> Result<Self, String> {
         std::fs::create_dir_all(work)
             .map_err(|_| "Codex's working folder could not be prepared.")?;
         let mut command = Command::new(executable()?);
@@ -164,7 +168,7 @@ impl Rpc {
         }
         command.args([
             "-c",
-            if importing {
+            if web {
                 "web_search=\"live\""
             } else {
                 "web_search=\"disabled\""

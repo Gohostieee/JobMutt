@@ -17,6 +17,8 @@ pub struct ResumeRecord {
     pub created_at: String,
     pub updated_at: String,
     pub data: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -74,6 +76,18 @@ impl ResumeRepository {
 
     fn validate(&self, record: &ResumeRecord) -> Result<(), String> {
         self.path(&record.id)?;
+        if let Some(presentation) = &record.presentation {
+            if presentation
+                != &serde_json::json!({"renderer":"pdfkit","template":"single-column","version":1})
+                && presentation
+                    != &serde_json::json!({"renderer":"pdfkit","template":"classic-serif","version":1})
+            {
+                return Err(
+                    "This resume uses an unsupported presentation. Update JobMutt to open it."
+                        .into(),
+                );
+            }
+        }
         if ![1, 2].contains(&record.version) {
             return Err("This resume uses an unsupported file version.".into());
         }
@@ -254,6 +268,21 @@ impl ResumeRepository {
         } else {
             Err("A different resume already has this identity. It was not overwritten.".into())
         }
+    }
+
+    pub fn delete(&self, previous: ResumeRecord) -> Result<(), String> {
+        let _guard = self
+            .writes
+            .lock()
+            .map_err(|_| "Resume storage is unavailable.")?;
+        if self.open(&previous.id)? != previous {
+            return Err("This resume changed elsewhere. Reopen it before deleting.".into());
+        }
+        fs::remove_file(self.path(&previous.id)?).map_err(|error| error.to_string())?;
+        if let Ok(directory) = File::open(&self.root) {
+            let _ = directory.sync_all();
+        }
+        Ok(())
     }
 
     /// Compare the full previous record before replacing a synced file. Migration keeps original bytes.

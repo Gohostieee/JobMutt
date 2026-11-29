@@ -5,18 +5,43 @@ pub mod job_agent;
 pub mod job_imports;
 pub mod job_requirements;
 pub mod job_source;
+pub mod cli;
 pub mod profile;
+pub mod profile_imports;
 pub mod resumes;
 
-use codex::{CodexGenerator, Connection, Generator};
+use codex::{Connection, Generator};
 use edit_jobs::{EditJob, EditJobService, SubmitEdit};
 use resumes::{ResumeListing, ResumeRecord, ResumeRepository};
 use std::sync::Arc;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 struct JobsState(Result<Arc<EditJobService>, String>);
 struct CodexState(Arc<dyn Generator>);
 struct ImportState(Result<Arc<job_imports::ImportService>, String>);
+struct CliState {
+    _bridge: Option<cli::bridge::AppBridge>,
+}
+
+fn start_worker<S: Send + Sync + 'static>(
+    service: &Result<Arc<S>, String>,
+    workspace_access: &Arc<cli::bridge::WorkspaceLock>,
+    process: fn(&S) -> Result<bool, String>,
+) {
+    if let Ok(service) = service {
+        let service = service.clone();
+        let workspace_access = workspace_access.clone();
+        std::thread::spawn(move || {
+            let _access = workspace_access;
+            loop {
+                match process(&service) {
+                    Ok(true) => continue,
+                    _ => std::thread::sleep(std::time::Duration::from_millis(250)),
+                }
+            }
+        });
+    }
+}
 
 #[tauri::command]
 async fn import_capabilities(
@@ -112,7 +137,8 @@ async fn list_profiles(
 ) -> Result<profile::ProfileCollection, String> {
     let repository = repository.inner().clone();
     tauri::async_runtime::spawn_blocking(move || repository.list())
-        .await.map_err(|error| error.to_string())?
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -122,7 +148,8 @@ async fn activate_profile(
 ) -> Result<profile::ProfileCollection, String> {
     let repository = repository.inner().clone();
     tauri::async_runtime::spawn_blocking(move || repository.activate(id))
-        .await.map_err(|error| error.to_string())?
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -132,7 +159,8 @@ async fn create_profile(
 ) -> Result<profile::ProfileCollection, String> {
     let repository = repository.inner().clone();
     tauri::async_runtime::spawn_blocking(move || repository.create(candidate))
-        .await.map_err(|error| error.to_string())?
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -234,83 +262,64 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let import_root = app.path().app_local_data_dir()?.join("job-imports");
-            #[cfg(debug_assertions)]
-            let import_root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_IMPORT_DIR") {
-                let isolated = std::path::PathBuf::from(isolated);
-                if !isolated.is_absolute() {
-                    return Err("The test import directory must be absolute.".into());
-                }
-                isolated
+            let data_root = if std::env::var_os("JOBMUTT_DATA_DIR").is_some() {
+                cli::data_dir().map_err(std::io::Error::other)?
             } else {
-                import_root
+                app.path().app_local_data_dir()?
             };
-            let imports = job_imports::ImportService::new(
-                import_root.clone(),
-                Arc::new(CodexGenerator::new(import_root.join(".codex-work"))),
-                Arc::new(job_source::NativeSource),
-            )
-            .map(Arc::new);
-            if let Ok(service) = &imports {
-                let service = service.clone();
-                std::thread::spawn(move || loop {
-                    match service.process_next() {
-                        Ok(true) => continue,
-                        _ => std::thread::sleep(std::time::Duration::from_millis(250)),
-                    }
-                });
+            let paths = cli::workspace::Paths::new(&data_root)?;
+            let workspace_access = Arc::new(cli::bridge::desktop_access(&data_root)?);
+            let imports = paths.imports();
+            start_worker(
+                &imports,
+                &workspace_access,
+                job_imports::ImportService::process_next,
+            );
+            app.manage(ImportState(imports.clone()));
+            let resume_imports = paths.resume_imports();
+            start_worker(
+                &resume_imports,
+                &workspace_access,
+                profile_imports::ResumeImportService::process_next,
+            );
+            let profiles = Arc::new(profile::ProfileRepository::new(paths.profiles.clone()));
+            app.manage(profiles.clone());
+            let repository = Arc::new(ResumeRepository::new(paths.resumes.clone()));
+            let generator = paths.generator();
+            let jobs = paths.edits(repository.clone(), generator.clone());
+            start_worker(&jobs, &workspace_access, EditJobService::process_next);
+            app.manage(workspace_access);
+            let app_handle = app.handle().clone();
+            let document_app = app.handle().clone();
+            let documents = Arc::new(cli::documents::DocumentBridge::new(move || {
+                let _ = document_app.emit(cli::documents::REQUEST_EVENT, ());
+            }));
+            app.manage(documents.clone());
+            let workspace = cli::api::Workspace {
+                resumes: repository.clone(),
+                profiles,
+                imports,
+                resume_imports,
+                edits: jobs.clone(),
+                generator: generator.clone(),
+                documents,
+                changed: Arc::new(move |change| {
+                    let _ = app_handle.emit(cli::api::CHANGE_EVENT, change);
+                }),
+            };
+            let bridge = cli::bridge::AppBridge::start(&data_root, workspace);
+            if let Err(error) = &bridge {
+                eprintln!("JobMutt CLI could not start: {error}");
             }
-            app.manage(ImportState(imports));
-            let profile_root = app.path().app_local_data_dir()?.join("profile");
-            #[cfg(debug_assertions)]
-            let profile_root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_PROFILE_DIR")
-            {
-                let isolated = std::path::PathBuf::from(isolated);
-                if !isolated.is_absolute() {
-                    return Err("The test Profile directory must be absolute.".into());
-                }
-                isolated
-            } else {
-                profile_root
-            };
-            app.manage(Arc::new(profile::ProfileRepository::new(profile_root)));
-            let root = app.path().app_local_data_dir()?.join("resumes");
-            // Integration runs opt into isolated storage at startup; release builds ignore overrides.
-            #[cfg(debug_assertions)]
-            let root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_RESUME_DIR") {
-                let isolated = std::path::PathBuf::from(isolated);
-                if !isolated.is_absolute() {
-                    return Err("The test resume directory must be absolute.".into());
-                }
-                isolated
-            } else {
-                root
-            };
-            let repository = Arc::new(ResumeRepository::new(root.clone()));
-            let generator: Arc<dyn Generator> =
-                Arc::new(CodexGenerator::new(root.join(".codex-work")));
-            let jobs = EditJobService::new(
-                root.join(".edit-jobs"),
-                repository.clone(),
-                generator.clone(),
-            )
-            .map(Arc::new);
-            if let Ok(service) = &jobs {
-                let service = service.clone();
-                std::thread::spawn(move || loop {
-                    // Accepted jobs belong to this native worker, never a mounted page.
-                    match service.process_next() {
-                        Ok(true) => continue,
-                        _ => std::thread::sleep(std::time::Duration::from_millis(250)),
-                    }
-                });
-            }
+            app.manage(CliState { _bridge: bridge.ok() });
             app.manage(repository);
             app.manage(CodexState(generator));
             app.manage(JobsState(jobs));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            cli::documents::take_document_tasks,
+            cli::documents::complete_document_task,
             import_capabilities,
             list_imports,
             read_import,

@@ -3,6 +3,7 @@ import { createResumeDataJsonSchema } from "../vendor/reactive-resume/schema/res
 import { getPresentLabel } from "../vendor/reactive-resume/schema/resume/dates";
 import { localeSchema } from "../vendor/reactive-resume/utils/locale";
 import "./generate-job-schema";
+import "./generate-profile-import-schema";
 
 // Built from the same published contract used by parseResumeDataForWrite.
 writeFileSync(new URL("../src-tauri/src/resume-write-schema.json", import.meta.url),

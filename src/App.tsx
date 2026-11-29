@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import ProfileWorkspace from "@/profile/ProfileWorkspace";
 import { createDefaultProfileRepository, type ProfileRepository } from "@/profile/repository";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { useWorkspaceChanges } from "@/lib/workspace-events";
 import ExperienceEditor from "@/resume/ExperienceEditor";
 import { createDefaultEditService, jobLabel, type Connection, type EditJob, type EditService } from "@/resume/edit-service";
 import { EditActivity } from "@/resume/EditActivity";
@@ -100,8 +101,24 @@ export default function App({
       const record = await repository.open(id);
       if (request === selectionRequest.current && !manualEditing.current && currentScreen.current.kind === "viewer" && currentScreen.current.record.id === id)
         setScreen({ kind: "viewer", record });
-    } catch (error) { setJobsError(readableError(error, "The saved change could not be reopened.")); }
+    } catch (error) {
+      const message = readableError(error, "The saved change could not be reopened.");
+      if (
+        request === selectionRequest.current &&
+        !manualEditing.current &&
+        currentScreen.current.kind === "viewer" &&
+        currentScreen.current.record.id === id
+      ) setScreen({ kind: "error", id, message });
+      setJobsError(message);
+    }
   }, [repository, refresh]);
+
+  useWorkspaceChanges(({ domain }) => {
+    if (domain !== "resumes") return;
+    const current = currentScreen.current;
+    if (current.kind === "viewer") void loadSavedChange(current.record.id);
+    else void refresh();
+  });
 
   const refreshJobs = useCallback(async () => {
     const request = ++jobsRequest.current;

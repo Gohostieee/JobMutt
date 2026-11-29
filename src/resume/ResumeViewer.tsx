@@ -112,7 +112,7 @@ export default function ResumeViewer({ record, editService, connection, jobs = [
     eventBus.on("scalechanging", ({ scale: next }: { scale: number }) => {
       if (!cancellation.signal.aborted) setScale(Math.round(next * 100));
     });
-    void createResumePdf(record.data, cancellation.signal)
+    void createResumePdf(record, cancellation.signal)
       .then(async ({ file, pageMap }) => {
         const bytes = new Uint8Array(await file.arrayBuffer());
         if (cancellation.signal.aborted) return;
@@ -270,7 +270,7 @@ export default function ResumeViewer({ record, editService, connection, jobs = [
           )
         )}
       </div>
-      <ResumeAccessibleText data={record.data} />
+      <ResumeAccessibleText data={record.data} presentation={record.presentation} />
     </section>
   );
 }

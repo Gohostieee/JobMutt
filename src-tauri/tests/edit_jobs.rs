@@ -76,6 +76,7 @@ fn record() -> ResumeRecord {
     let data =
         serde_json::from_str(include_str!("../../tests/fixtures/upstream-sample.json")).unwrap();
     ResumeRecord {
+        presentation: None,
         version: 2,
         id: "12345678-1234-4234-8234-123456789abc".into(),
         name: "Test resume".into(),
@@ -89,7 +90,9 @@ fn record() -> ResumeRecord {
 fn accepted_bullet_edit_is_saved_once_and_restored_after_service_recreation() {
     let folder = tempfile::tempdir().unwrap();
     let resumes = Arc::new(ResumeRepository::new(folder.path().join("resumes")));
-    let original = resumes.create(record()).unwrap();
+    let mut source = record();
+    source.presentation = Some(json!({"renderer":"pdfkit","template":"single-column","version":1}));
+    let original = resumes.create(source).unwrap();
     let item = original.data["sections"]["experience"]["items"][0]["id"]
         .as_str()
         .unwrap()
@@ -126,6 +129,7 @@ fn accepted_bullet_edit_is_saved_once_and_restored_after_service_recreation() {
     expected["sections"]["experience"]["items"][0]["bullets"][0] =
         json!("Designed accessible tools with engineering partners.");
     assert_eq!(saved.data, expected);
+    assert_eq!(saved.presentation, original.presentation);
     drop(service);
     let restored = EditJobService::new(
         folder.path().join("jobs"),
@@ -137,6 +141,10 @@ fn accepted_bullet_edit_is_saved_once_and_restored_after_service_recreation() {
     assert!(!restored.process_next().unwrap());
     restored.undo(&accepted.id).unwrap();
     assert_eq!(resumes.open(&original.id).unwrap().data, original.data);
+    assert_eq!(
+        resumes.open(&original.id).unwrap().presentation,
+        original.presentation
+    );
 }
 
 #[test]
