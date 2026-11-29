@@ -2,6 +2,7 @@
 import argparse
 import base64
 import fcntl
+import hashlib
 import json
 import os
 import platform
@@ -20,7 +21,7 @@ Description=Check for a signed JobMutt release
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/share/jobmutt-release/JobMutt --update
+ExecStart=/usr/bin/python3 -I %h/.local/share/jobmutt-release/update.py update
 Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
 """
 TIMER = """[Unit]
@@ -70,9 +71,17 @@ def verify(binary, signature, number):
 
 
 def installed_version(binary):
-    text = run(binary, "--release-version", timeout=10).decode().strip()
-    version(text)
-    return text
+    with binary.open("rb") as f:
+        f.seek(max(0, binary.stat().st_size - 256))
+        match = re.search(rb"\x00jobmutt-release-v1:([0-9.]+):[0-9a-f]{40}\n\Z", f.read())
+        if match:
+            text = match.group(1).decode()
+            version(text)
+            return text
+        f.seek(0)
+        if hashlib.file_digest(f, "sha256").hexdigest() == "a7334234df33ef77dd003782abb4199493ec9a4d3abbad4d233a010141fffab5":
+            return "0.2.0"
+    raise ValueError("Unknown release metadata; move the damaged install aside and bootstrap again")
 
 
 def enable_timer():
@@ -84,7 +93,12 @@ def enable_timer():
             with path.open("x") as f:
                 f.write(contents)
         except FileExistsError:
-            if path.is_symlink() or path.read_text() != contents:
+            if not path.is_symlink() and suffix == "service" and path.read_text() == SERVICE.replace(
+                    "/usr/bin/python3 -I %h/.local/share/jobmutt-release/update.py update", "%h/.local/share/jobmutt-release/JobMutt --update"):
+                with tempfile.NamedTemporaryFile(dir=units, mode="w", delete=False) as f:
+                    f.write(contents)
+                os.replace(f.name, path)
+            elif path.is_symlink() or path.read_text() != contents:
                 raise ValueError(f"Not replacing existing {path}")
     run("systemctl", "--user", "daemon-reload")
     run("systemctl", "--user", "enable", "--now", "jobmutt-update.timer")
@@ -134,6 +148,13 @@ def update(mode, no_timer):
         if mode == "install":
             if not cli.is_symlink():
                 cli.symlink_to(binary.name)
+            manager = root / "update.py"
+            source = Path(__file__).read_bytes()
+            if manager.is_symlink() or manager.exists() and manager.read_bytes() != source:
+                raise ValueError(f"Not replacing an unrecognized installer: move {manager} aside first")
+            if not manager.exists():
+                with manager.open("xb") as f:
+                    f.write(source)
             if not no_timer:
                 enable_timer()
             print(f"Desktop: {binary}\nCLI: {cli}")

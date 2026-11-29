@@ -17,5 +17,6 @@ export JOBMUTT_RELEASE_SOURCE="jobmutt-release-source:$(git rev-parse HEAD)"
 cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features custom-protocol --bin jobmutt
 target=$(cargo metadata --manifest-path src-tauri/Cargo.toml --no-deps --format-version 1 | jq -r .target_directory)
 install -Dm755 "$target/release/jobmutt" "${1:?Supply the output directory}/JobMutt-linux-x86_64"
+printf '\0jobmutt-release-v1:%s:%s\n' "$JOBMUTT_RELEASE_VERSION" "$(git rev-parse HEAD)" >> "$1/JobMutt-linux-x86_64"
 [[ $("$1/JobMutt-linux-x86_64" --release-version) == "$JOBMUTT_RELEASE_VERSION" ]]
 [[ $("$1/JobMutt-linux-x86_64" --release-source) == "$JOBMUTT_RELEASE_SOURCE" ]]

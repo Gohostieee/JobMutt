@@ -29,7 +29,7 @@ class ReleaseTest(unittest.TestCase):
     def release(self, version):
         self.number = version
         asset = self.home / update.ASSET
-        asset.write_text(f'#!/bin/sh\nif [ "$1" = --release-version ]; then echo {version}; else read line; echo "finished {version}"; fi\n')
+        asset.write_bytes(f'#!/bin/sh\nread line; echo "finished {version}"; exit 0\n\0jobmutt-release-v1:{version}:{"a"*40}\n'.encode())
         subprocess.run([self.tauri, "signer", "sign", "-f", self.key, "--app-version", version, asset],
                        check=True, capture_output=True, env={**os.environ, "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": ""})
         self.sig = asset.with_suffix(".sig").read_text()
@@ -76,6 +76,23 @@ class ReleaseTest(unittest.TestCase):
         with patch.object(update, "gh", side_effect=OSError("offline")), self.assertRaises(OSError):
             update.update("update", False)
         self.assertEqual(update.installed_version(self.binary), "0.2.0")
+
+    def test_explicit_bootstrap_migrates_only_the_known_legacy_timer(self):
+        self.release("0.2.1")
+        units = self.home / ".config/systemd/user"
+        units.mkdir(parents=True)
+        service = units / "jobmutt-update.service"
+        service.write_text(update.SERVICE.replace("/usr/bin/python3 -I %h/.local/share/jobmutt-release/update.py update",
+                                                 "%h/.local/share/jobmutt-release/JobMutt --update"))
+        real_run = update.run
+        def calls(*args, **kw):
+            self.assertIn(args[0], ("minisign", "systemctl"))
+            return b"" if args[0] == "systemctl" else real_run(*args, **kw)
+        with patch.dict(os.environ, XDG_CONFIG_HOME=str(self.home / ".config")), patch.object(update, "run", calls):
+            update.update("install", False)
+        self.assertEqual(service.read_text(), update.SERVICE)
+        self.assertIn("/usr/bin/python3 -I", service.read_text())
+        self.assertEqual((self.binary.parent / "update.py").read_bytes(), Path(update.__file__).read_bytes())
 
 
 if __name__ == "__main__":

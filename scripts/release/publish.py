@@ -1,13 +1,11 @@
-"""Publish a complete signed build from the checked-out commit, never replace an asset or tag."""
-import argparse
+"""Promote only a verified private draft for the current main commit."""
 import hashlib
 import json
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
-from update import ASSET, PLATFORM, REPO, gh, manifest_entry, run, verify, version
+from update import ASSET, PLATFORM, REPO, gh, installed_version, manifest_entry, run, verify, version
 
 
 def api(path, *args):
@@ -18,24 +16,20 @@ def digest(path):
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def publish(directory, number, bootstrap=False):
+def publish(directory, number, sha):
     version(number)
-    sha = run("git", "rev-parse", "HEAD").decode().strip()
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("Expected the checked-out commit")
-    run("git", "diff", "--exit-code", "--quiet", "HEAD", "--")
     tag = f"v{number}"
-    if not bootstrap and api("git/ref/heads/main")["object"]["sha"] != sha:
+    if api("git/ref/heads/main")["object"]["sha"] != sha:
         print("Superseded by a new main commit; nothing to publish.")
         return
-    if bootstrap and number != "0.2.0":
-        raise ValueError("Only the initial 0.2.0 release can bootstrap outside main")
     binary = directory / ASSET
     sig = binary.with_suffix(".sig")
     signature = sig.read_text().strip()
     verify(binary, signature, number)
-    if set(re.findall(rb"jobmutt-release-source:([0-9a-f]{40})", binary.read_bytes())) != {sha.encode()}:
-        raise ValueError("Signed build does not identify this source commit")
+    if installed_version(binary) != number or set(re.findall(rb"jobmutt-release-source:([0-9a-f]{40})", binary.read_bytes())) != {sha.encode()}:
+        raise ValueError("Signed build does not identify this version and source commit")
     releases = json.loads(run("gh", "api", "--hostname", "github.com", "--paginate", "--slurp",
                               f"repos/{REPO}/releases?per_page=100"))
     releases = [r for page in releases for r in page]
@@ -49,8 +43,6 @@ def publish(directory, number, bootstrap=False):
         raise ValueError(f"Refusing to reuse existing tag {tag}")
     if release and release["target_commitish"] != sha:
         raise ValueError(f"Release {tag} has a different commit; refusing to change it")
-    if bootstrap and any(r["tag_name"] != tag for r in releases):
-        raise ValueError("Bootstrap requires an empty release channel")
     if release and not release["draft"]:
         if not refs:
             raise ValueError("Published release tag missing")
@@ -92,21 +84,12 @@ def publish(directory, number, bootstrap=False):
                 or digest(downloaded / ASSET) != digest(binary)):
             raise ValueError("Downloaded draft assets differ")
         verify(downloaded / ASSET, remote_sig, remote_number)
+    if api("git/ref/heads/main")["object"]["sha"] != sha:
+        print("Main advanced during staging; leaving the verified draft unpublished.")
+        return
     if not refs:
         api("git/refs", "--method", "POST", "-f", f"ref=refs/tags/{tag}", "-f", f"sha={sha}")
     if api(f"git/ref/tags/{tag}")["object"]["sha"] != sha:
         raise ValueError("Release tag does not point at the verified source")
     api(f"releases/{info['databaseId']}", "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=legacy")
     print(f"https://github.com/{REPO}/releases/tag/{tag}")
-
-
-if __name__ == "__main__":
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("directory", type=Path)
-    p.add_argument("version")
-    p.add_argument("--bootstrap", action="store_true")
-    args = p.parse_args()
-    try:
-        publish(args.directory, args.version, args.bootstrap)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
-        p.exit(1, f"Publish stopped: {e}\n")
