@@ -123,7 +123,7 @@ jobmutt resumes preview <resume-id> ./application-review
 jobmutt resumes export <resume-id> ./application.pdf
 ```
 
-Creation uses the same profile conversion as the app, keeps the source profile independent, and excludes private notes and cover-letter sections. Supply `--id <uuid>` before the first request when you need a known identity for retry reconciliation; otherwise the CLI generates one. `--name`, `--format`, `--id`, and `--output` also work through the corresponding JSON properties.
+Profile conversion runs in the desktop app, keeps the source profile independent, and excludes private notes and cover-letter sections. Supply `--id <uuid>` before the first request when you need a known identity for retry reconciliation; otherwise the CLI generates one. `--name`, `--format`, `--id`, and `--output` also work through the corresponding JSON properties.
 
 Check, preview, and export use the running app's renderer in both development and packaged builds. A preview creates a new directory containing the exact generated `resume.pdf`, numbered page images, and `report.json`. Reports identify the saved revision, PDF SHA-256 digest, extracted page text, blank pages, page-bound violations, and visible PDFKit content missing from the PDF. Legacy templates report their reduced completeness coverage. Check and preview return exit code 2 for failed document checks, while preview retains its artifacts for inspection. Rendering and command errors return exit code 1. Inspect every page image and verify career claims before treating a resume as finished; automatic checks do not certify factual accuracy or visual approval.
 

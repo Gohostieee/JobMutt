@@ -50,4 +50,4 @@ const onPath = (process.env.PATH ?? "").split(delimiter).some((entry) => {
   try { return realpathSync(entry) === realpathSync(binDir); } catch { return false; }
 });
 if (!onPath) console.log(`Add ${binDir} to PATH, or call the installed executable by its full path.`);
-console.log("Run jobmutt --help. Open the updated JobMutt desktop app before using workspace commands.");
+console.log("Run jobmutt --help. Local workspace commands work with the desktop app closed.");
