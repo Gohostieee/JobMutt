@@ -2,6 +2,8 @@
 
 A local job and resume workspace using Tauri 2, React, TypeScript, Vite, Tailwind CSS 4, and shadcn/ui.
 
+**Installing on Omarchy?** Use the [signed Linux release](docs/linux-releases.md) for a desktop app and standalone CLI that stay up to date together. No source checkout or running desktop app is needed for updates.
+
 JobMutt opens to **My jobs**. **Import job** accepts a public posting URL, an available Codex model, and its supported thinking level. A Codex import agent investigates the URL, retrieves the posting, extracts source-backed details, and returns the opportunity for native validation and local saving. **Resumes** keeps the existing library and PDF viewer available; **Profile** holds reusable career information.
 
 ## Job import
@@ -139,7 +141,7 @@ CLI integration tests use isolated local data and fixture providers:
 cargo test --manifest-path src-tauri/Cargo.toml --test cli
 ```
 
-The classic-serif template needs a locally licensed Georgia Bold font. Before building the desktop renderer or running PDF workflow tests, run `node scripts/prepare-resume-fonts.mjs /path/to/georgiab.ttf`. The font is kept out of Git. Existing templates and the single-column PDFKit template do not require it.
+The classic-serif template uses the bundled, OFL-licensed Libre Baskerville Bold for headings. No local font preparation is required. Headings can wrap differently from older personal builds that used Georgia.
 
 For the real renderer and file-output journey, build the bundled verification app, then run the cross-platform CLI verifier. It opens its own app instance with temporary data, exercises creation, checking, page previews, export, edits, and failure handling, then closes that instance. Its receipt and page images stay under `.verification/cli-workflow`.
 

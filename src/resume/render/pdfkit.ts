@@ -19,9 +19,8 @@ export async function renderPdfkit(record: RenderRequest, signal?: AbortSignal):
   const fonts = classic ? {
     regular: manifest["Libre Baskerville"]["400"], bold: manifest["Libre Baskerville"]["700"],
     italic: manifest["Libre Baskerville"]["400italic"], boldItalic: manifest["Libre Baskerville"]["700italic"],
-    heading: "/fonts/local/georgia-bold.ttf",
   } : legacyFonts;
-  const fontName = (run: TextRun, heading = false) => classic && heading ? "heading" : run.italic ? run.bold || heading ? "boldItalic" : "italic" : run.bold || heading ? "bold" : "regular";
+  const fontName = (run: TextRun, heading = false) => classic && heading ? "bold" : run.italic ? run.bold || heading ? "boldItalic" : "italic" : run.bold || heading ? "bold" : "regular";
   const detail = (block: TextBlock) => block.target.kind === "field" && ["company", "period", "location", "degree", "email", "phone", "website"].includes(block.target.field);
   const fontSize = (block: TextBlock) => classic
     ? block.tag === "H1" ? 20.25 : block.tag === "H2" ? 9.495 : block.tag === "H3" ? 9.9975 : detail(block) ? 8.4975 : 9
@@ -33,7 +32,7 @@ export async function renderPdfkit(record: RenderRequest, signal?: AbortSignal):
   if (!["a4", "letter"].includes(record.data.metadata.page.format)) throw new Error("This resume template supports A4 and Letter pages. Choose a supported page format.");
   const fontBytes = await Promise.all(Object.entries(fonts).map(async ([name, url]) => {
     const response = await fetch(url, { signal });
-    if (!response.ok) throw new Error(name === "heading" ? "The Georgia Bold resume font is missing. Restore the local font asset and retry the preview." : "A bundled resume font could not be loaded. Retry the preview.");
+    if (!response.ok) throw new Error("A bundled resume font could not be loaded. Retry the preview.");
     return [name, new Uint8Array(await response.arrayBuffer())] as const;
   }));
   signal?.throwIfAborted();

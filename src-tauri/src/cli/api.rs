@@ -57,7 +57,7 @@ fn service<T>(service: &Result<Arc<T>, String>) -> Result<&T, String> {
     service.as_ref().map(Arc::as_ref).map_err(Clone::clone)
 }
 pub(super) fn status(connected: bool) -> Value {
-    json!({"connected":connected,"version":env!("CARGO_PKG_VERSION")})
+    json!({"connected":connected,"version":super::VERSION})
 }
 pub(super) fn validate_resume(record: &ResumeRecord) -> Result<(), String> {
     if record.name.encode_utf16().count() > 100 || record.name.trim() != record.name {
