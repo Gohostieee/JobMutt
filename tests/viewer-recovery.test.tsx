@@ -98,7 +98,7 @@ beforeEach(() => {
       terminate() {
         this.onmessage = null;
       }
-      postMessage(data: ResumeData) {
+      postMessage({ data }: { data: ResumeData }) {
         void createResumePdfBlob({ data }).then(
           (file) =>
             this.onmessage?.(new MessageEvent("message", { data: { file } })),

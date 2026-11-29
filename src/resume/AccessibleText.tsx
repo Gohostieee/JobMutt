@@ -21,6 +21,8 @@ import type {
 } from "@reactive-resume/schema/resume/data";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
+import type { ResumePresentation } from "./presentation";
+import { resumeBlocks, type Block } from "./render/content";
 const stripHtml = (html: string) =>
   new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
 import { getResumeSectionTitle } from "@reactive-resume/pdf/section-title";
@@ -434,14 +436,33 @@ function AccessibleSection({
 
 type ResumeAccessibleTextProps = {
   data: ResumeData;
+  presentation?: ResumePresentation;
 };
+
+function PdfkitReadingContent({ blocks }: { blocks: Block[] }) {
+  return blocks.map((block, index) => {
+    if (block.kind === "group") return <Fragment key={index}>{block.items.map((item, itemIndex) => <PdfkitReadingContent key={itemIndex} blocks={item} />)}</Fragment>;
+    if (block.kind === "list") {
+      const List = block.ordered ? "ol" : "ul";
+      return <List key={index}>{block.items.map((item, itemIndex) => <li key={itemIndex}><PdfkitReadingContent blocks={item} /></li>)}</List>;
+    }
+    const Tag = block.tag.toLowerCase() as "h1" | "h2" | "h3" | "p";
+    return <Tag key={index}>{block.runs.map((run, runIndex) => {
+      let content: ReactNode = run.text;
+      if (run.bold) content = <strong>{content}</strong>;
+      if (run.italic) content = <em>{content}</em>;
+      return <Fragment key={runIndex}>{run.link ? <a tabIndex={-1} href={run.link}>{content}</a> : content}</Fragment>;
+    })}</Tag>;
+  });
+}
 
 /**
  * A semantic reading surface alongside PDF.js's selectable visual document.
  *
  * DOM-only: the PDF/export pipeline generates its own document and never reads this markup.
  */
-export function ResumeAccessibleText({ data }: ResumeAccessibleTextProps) {
+export function ResumeAccessibleText({ data, presentation }: ResumeAccessibleTextProps) {
+  if (presentation) return <section className="sr-only" aria-label="Resume content"><PdfkitReadingContent blocks={resumeBlocks(data, presentation.template === "classic-serif")} /></section>;
   const resumeData = data;
 
   const { basics, summary, sections, customSections } = resumeData;

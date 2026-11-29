@@ -6,6 +6,7 @@ import {
 } from "@reactive-resume/schema/resume/data";
 import { parseResumeDataForWrite } from "@reactive-resume/schema/resume/write";
 import { defaultResumeData } from "@reactive-resume/schema/resume/default";
+import { presentationSchema } from "./presentation";
 
 const envelope = z.object({
   version: z.union([z.literal(1), z.literal(2)]),
@@ -14,6 +15,7 @@ const envelope = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   data: z.record(z.string(), z.unknown()),
+  presentation: presentationSchema.optional(),
 });
 
 export type ResumeRecord = Omit<z.infer<typeof envelope>, "data" | "version"> & {

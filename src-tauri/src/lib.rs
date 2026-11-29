@@ -5,18 +5,23 @@ pub mod job_agent;
 pub mod job_imports;
 pub mod job_requirements;
 pub mod job_source;
+pub mod cli;
 pub mod profile;
+pub mod profile_imports;
 pub mod resumes;
 
 use codex::{CodexGenerator, Connection, Generator};
 use edit_jobs::{EditJob, EditJobService, SubmitEdit};
 use resumes::{ResumeListing, ResumeRecord, ResumeRepository};
 use std::sync::Arc;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 struct JobsState(Result<Arc<EditJobService>, String>);
 struct CodexState(Arc<dyn Generator>);
 struct ImportState(Result<Arc<job_imports::ImportService>, String>);
+struct CliState {
+    _bridge: Option<cli::bridge::AppBridge>,
+}
 
 #[tauri::command]
 async fn import_capabilities(
@@ -112,7 +117,8 @@ async fn list_profiles(
 ) -> Result<profile::ProfileCollection, String> {
     let repository = repository.inner().clone();
     tauri::async_runtime::spawn_blocking(move || repository.list())
-        .await.map_err(|error| error.to_string())?
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -122,7 +128,8 @@ async fn activate_profile(
 ) -> Result<profile::ProfileCollection, String> {
     let repository = repository.inner().clone();
     tauri::async_runtime::spawn_blocking(move || repository.activate(id))
-        .await.map_err(|error| error.to_string())?
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -132,7 +139,8 @@ async fn create_profile(
 ) -> Result<profile::ProfileCollection, String> {
     let repository = repository.inner().clone();
     tauri::async_runtime::spawn_blocking(move || repository.create(candidate))
-        .await.map_err(|error| error.to_string())?
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -234,7 +242,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let import_root = app.path().app_local_data_dir()?.join("job-imports");
+            let data_root = if std::env::var_os("JOBMUTT_DATA_DIR").is_some() {
+                cli::data_dir().map_err(std::io::Error::other)?
+            } else {
+                app.path().app_local_data_dir()?
+            };
+            let import_root = data_root.join("job-imports");
             #[cfg(debug_assertions)]
             let import_root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_IMPORT_DIR") {
                 let isolated = std::path::PathBuf::from(isolated);
@@ -260,8 +273,8 @@ pub fn run() {
                     }
                 });
             }
-            app.manage(ImportState(imports));
-            let profile_root = app.path().app_local_data_dir()?.join("profile");
+            app.manage(ImportState(imports.clone()));
+            let profile_root = data_root.join("profile");
             #[cfg(debug_assertions)]
             let profile_root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_PROFILE_DIR")
             {
@@ -273,8 +286,24 @@ pub fn run() {
             } else {
                 profile_root
             };
-            app.manage(Arc::new(profile::ProfileRepository::new(profile_root)));
-            let root = app.path().app_local_data_dir()?.join("resumes");
+            let resume_import_root = profile_root.join("imports");
+            let resume_imports = profile_imports::ResumeImportService::new(
+                resume_import_root.clone(),
+                Arc::new(CodexGenerator::new(resume_import_root.join(".codex-work"))),
+            )
+            .map(Arc::new);
+            if let Ok(service) = &resume_imports {
+                let service = service.clone();
+                std::thread::spawn(move || loop {
+                    match service.process_next() {
+                        Ok(true) => continue,
+                        _ => std::thread::sleep(std::time::Duration::from_millis(250)),
+                    }
+                });
+            }
+            let profiles = Arc::new(profile::ProfileRepository::new(profile_root));
+            app.manage(profiles.clone());
+            let root = data_root.join("resumes");
             // Integration runs opt into isolated storage at startup; release builds ignore overrides.
             #[cfg(debug_assertions)]
             let root = if let Some(isolated) = std::env::var_os("JOBMUTT_TEST_RESUME_DIR") {
@@ -305,12 +334,37 @@ pub fn run() {
                     }
                 });
             }
+            let app_handle = app.handle().clone();
+            let document_app = app.handle().clone();
+            let documents = Arc::new(cli::documents::DocumentBridge::new(move || {
+                let _ = document_app.emit(cli::documents::REQUEST_EVENT, ());
+            }));
+            app.manage(documents.clone());
+            let workspace = cli::api::Workspace {
+                resumes: repository.clone(),
+                profiles,
+                imports,
+                resume_imports,
+                edits: jobs.clone(),
+                generator: generator.clone(),
+                documents,
+                changed: Arc::new(move |change| {
+                    let _ = app_handle.emit(cli::api::CHANGE_EVENT, change);
+                }),
+            };
+            let bridge = cli::bridge::AppBridge::start(&data_root, workspace);
+            if let Err(error) = &bridge {
+                eprintln!("JobMutt CLI could not start: {error}");
+            }
+            app.manage(CliState { _bridge: bridge.ok() });
             app.manage(repository);
             app.manage(CodexState(generator));
             app.manage(JobsState(jobs));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            cli::documents::take_document_tasks,
+            cli::documents::complete_document_task,
             import_capabilities,
             list_imports,
             read_import,

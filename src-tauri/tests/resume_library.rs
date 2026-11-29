@@ -3,6 +3,7 @@ use std::fs;
 
 fn sample(id: &str, name: &str) -> ResumeRecord {
     ResumeRecord {
+        presentation: None,
         version: 2,
         id: id.into(),
         name: name.into(),
@@ -96,6 +97,54 @@ fn resumes_can_be_created_opened_and_reopened_after_restart() {
     assert_eq!(restarted.list().unwrap().records.len(), 2);
     assert_eq!(restarted.open(&first.id).unwrap(), first);
     assert_eq!(restarted.open(&second.id).unwrap(), second);
+}
+
+#[test]
+fn pdfkit_presentation_survives_creation_retries_and_reopening() {
+    for template in ["single-column", "classic-serif"] {
+        let isolated = tempfile::tempdir().unwrap();
+        let repository = ResumeRepository::new(isolated.path().into());
+        let mut value = serde_json::to_value(sample(
+            "00000000-0000-4000-8000-000000000008",
+            "Profile resume",
+        ))
+        .unwrap();
+        value["presentation"] =
+            serde_json::json!({"renderer":"pdfkit","template":template,"version":1});
+        let record: ResumeRecord = serde_json::from_value(value.clone()).unwrap();
+        repository.create(record.clone()).unwrap();
+        repository.create(record.clone()).unwrap();
+        let reopened = ResumeRepository::new(isolated.path().into())
+            .open(&record.id)
+            .unwrap();
+        assert_eq!(serde_json::to_value(reopened).unwrap(), value);
+        assert_eq!(repository.list().unwrap().records.len(), 1);
+    }
+}
+
+#[test]
+fn unsupported_presentation_is_rejected_and_legacy_records_stay_unchanged() {
+    let isolated = tempfile::tempdir().unwrap();
+    let repository = ResumeRepository::new(isolated.path().into());
+    let legacy = sample("00000000-0000-4000-8000-000000000009", "Existing resume");
+    repository.create(legacy.clone()).unwrap();
+    let before = fs::read(isolated.path().join(format!("{}.json", legacy.id))).unwrap();
+    assert!(serde_json::to_value(repository.open(&legacy.id).unwrap())
+        .unwrap()
+        .get("presentation")
+        .is_none());
+    assert_eq!(
+        fs::read(isolated.path().join(format!("{}.json", legacy.id))).unwrap(),
+        before
+    );
+    let mut invalid = legacy.clone();
+    invalid.presentation =
+        Some(serde_json::json!({"renderer":"pdfkit","template":"single-column","version":99}));
+    assert!(repository
+        .save(invalid, legacy.clone(), false)
+        .unwrap_err()
+        .contains("unsupported presentation"));
+    assert_eq!(repository.open(&legacy.id).unwrap(), legacy);
 }
 
 #[test]

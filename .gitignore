@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 .verification/
+public/fonts/local/
 *.local
 
 # Editor directories and files

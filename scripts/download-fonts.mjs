@@ -8,6 +8,7 @@ const families = [
   "Noto Sans",
   "Noto Sans Symbols 2",
   "Noto Emoji",
+  "Libre Baskerville",
 ];
 const catalog = JSON.parse(
   await fs.readFile("vendor/reactive-resume/fonts/webfontlist.json", "utf8"),

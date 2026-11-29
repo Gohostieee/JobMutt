@@ -1,8 +1,8 @@
-import type { ResumeData } from "@reactive-resume/schema/resume/data";
+import type { RenderRequest } from "./renderer";
 import type { PageMap } from "@reactive-resume/pdf/page-map";
 export type ResumePdf = { file: Blob; pageMap: PageMap };
 export function createResumePdf(
-  data: ResumeData,
+  request: RenderRequest,
   signal: AbortSignal,
 ): Promise<ResumePdf> {
   return new Promise((resolve, reject) => {
@@ -21,12 +21,8 @@ export function createResumePdf(
     };
     const fallback = () => {
       dispose();
-      import("@reactive-resume/pdf/browser")
-        .then(async ({ createResumePdfBlob }) => {
-          let pageMap: PageMap = { pages: [], nodes: [] };
-          const file = await createResumePdfBlob({ data, onPageMap: (map) => { pageMap = map; } });
-          return { file, pageMap };
-        })
+      import("./renderer")
+        .then(({ renderResume }) => renderResume(request, signal))
         .then((result) => {
           if (signal.aborted)
             reject(
@@ -55,7 +51,7 @@ export function createResumePdf(
     };
     worker.onerror = fallback;
     try {
-      worker.postMessage(data);
+      worker.postMessage(request);
     } catch (error) {
       dispose();
       reject(error);
