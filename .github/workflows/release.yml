@@ -1,0 +1,95 @@
+name: Linux release
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jobmutt-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  JOBMUTT_RELEASE_VERSION: ${{ github.event_name == 'pull_request' && '0.2.0' || format('0.2.{0}', github.run_number) }}
+  PYTHONDONTWRITEBYTECODE: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev minisign xvfb xauth dbus-x11
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup override set 1.99.1
+          npm ci --no-audit --no-fund
+      - name: Test Rust, frontend and signed updates
+        run: |
+          npm test
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          python3 -m unittest discover -s scripts/release
+      - name: Package and exercise the release binary
+        run: |
+          out="$RUNNER_TEMP/jobmutt"
+          bash scripts/release/build.sh "$out"
+          ln "$out/JobMutt-linux-x86_64" "$out/JobMutt"
+          ln -s JobMutt "$out/jobmutt"
+          "$out/jobmutt" --data-dir "$(mktemp -d)" jobs list
+          JOBMUTT_VERIFY_APP="$out/JobMutt" JOBMUTT_VERIFY_CLI="$out/jobmutt" xvfb-run -a dbus-run-session -- node scripts/verify-cli-workflow.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jobmutt-linux-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/jobmutt/JobMutt-linux-x86_64
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    environment: jobmutt-release
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: jobmutt-linux-${{ github.sha }}
+          path: ${{ runner.temp }}/release
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Bind the build and version to the release key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          node_modules/.bin/tauri signer sign --app-version "$JOBMUTT_RELEASE_VERSION" "$RUNNER_TEMP/release/JobMutt-linux-x86_64"
+      - name: Validate the private draft before making it latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release/publish.py "$RUNNER_TEMP/release" "$JOBMUTT_RELEASE_VERSION"

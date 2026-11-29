@@ -6,6 +6,11 @@ mod workflow;
 pub(crate) mod workspace;
 
 use serde_json::{json, Value};
+
+pub const VERSION: &str = match option_env!("JOBMUTT_RELEASE_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 use std::{
     ffi::OsString,
     fs,
@@ -145,7 +150,7 @@ pub fn run(
                 "--pretty" => pretty = true,
                 "--help" | "-h" => show_help = true,
                 "--version" | "-V" => {
-                    return Ok(Some(format!("jobmutt {}\n", env!("CARGO_PKG_VERSION"))))
+                    return Ok(Some(format!("jobmutt {VERSION}\n")))
                 }
                 "--overwrite" => {
                     if options.insert("overwrite".into(), json!(true)).is_some() { return Err("--overwrite can only be supplied once.".into()); }

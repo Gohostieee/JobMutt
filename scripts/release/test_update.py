@@ -1,0 +1,82 @@
+import base64
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import update
+
+
+class ReleaseTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name)
+        self.binary = self.home / ".local/share/jobmutt-release/JobMutt"
+        self.tauri = Path("node_modules/.bin/tauri").resolve()
+        self.key = self.home / "test-only"
+        subprocess.run([self.tauri, "signer", "generate", "--ci", "-w", self.key], check=True, capture_output=True)
+        pubkey = base64.b64decode(self.key.with_suffix(".pub").read_bytes()).decode().splitlines()[1]
+        for ctx in [patch.object(update, "PUBLIC_KEY", pubkey), patch.dict(os.environ, {"HOME": str(self.home)}),
+                    patch.object(update, "gh", self.github)]:
+            ctx.start()
+            self.addCleanup(ctx.stop)
+
+    def release(self, version):
+        self.number = version
+        asset = self.home / update.ASSET
+        asset.write_text(f'#!/bin/sh\nif [ "$1" = --release-version ]; then echo {version}; else read line; echo "finished {version}"; fi\n')
+        subprocess.run([self.tauri, "signer", "sign", "-f", self.key, "--app-version", version, asset],
+                       check=True, capture_output=True, env={**os.environ, "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": ""})
+        self.sig = asset.with_suffix(".sig").read_text()
+
+    def github(self, action, *args, **_):
+        if action == "view":
+            return f"v{self.number}\n".encode()
+        tag, _, pattern, _, stage = args
+        self.assertEqual(tag, f"v{self.number}")
+        if pattern == "latest.json":
+            (stage / pattern).write_text(json.dumps({"version": self.number, "platforms": {update.PLATFORM: {
+                "signature": self.sig, "url": f"https://github.com/{update.REPO}/releases/download/{tag}/{update.ASSET}"}}}))
+        else:
+            self.assertEqual(pattern, update.ASSET)
+            shutil.copyfile(self.home / pattern, stage / pattern)
+
+    def test_install_check_update_without_interrupting_work(self):
+        self.release("0.2.0")
+        update.update("install", True)
+        old = self.binary.stat()
+        update.update("update", False)
+        self.assertEqual(self.binary.stat().st_ino, old.st_ino)
+        cli = self.binary.with_name("jobmutt")
+        with subprocess.Popen([cli], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as job:
+            self.release("0.2.1")
+            update.update("check", False)
+            self.assertEqual(self.binary.stat().st_ino, old.st_ino)
+            update.update("update", False)
+            self.assertEqual(job.communicate(b"done\n", timeout=5)[0], b"finished 0.2.0\n")
+        self.assertEqual(update.installed_version(cli), "0.2.1")
+        self.release("0.1.99")
+        update.update("update", False)
+        self.assertEqual(update.installed_version(cli), "0.2.1")
+
+    def test_reject_tamper_replay_and_offline(self):
+        self.release("0.2.0")
+        update.update("install", True)
+        self.number = "0.2.1"
+        with self.assertRaisesRegex(ValueError, "signed file name or version"):
+            update.update("update", False)
+        (self.home / update.ASSET).write_bytes(b"damaged")
+        with self.assertRaises(subprocess.CalledProcessError):
+            update.update("update", False)
+        with patch.object(update, "gh", side_effect=OSError("offline")), self.assertRaises(OSError):
+            update.update("update", False)
+        self.assertEqual(update.installed_version(self.binary), "0.2.0")
+
+
+if __name__ == "__main__":
+    unittest.main()
