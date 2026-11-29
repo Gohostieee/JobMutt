@@ -16,7 +16,9 @@ use jobmutt_lib::{
 };
 use serde_json::{json, Value};
 use std::{
+    fs,
     io::Write,
+    path::Path,
     process::{Command, Stdio},
     sync::{atomic::AtomicBool, Arc, Mutex},
 };
@@ -126,20 +128,22 @@ struct App {
 }
 impl App {
     fn new() -> Self {
-        let folder = tempfile::tempdir().unwrap();
+        Self::open(tempfile::tempdir().unwrap())
+    }
+    fn open(folder: tempfile::TempDir) -> Self {
         let resumes = Arc::new(ResumeRepository::new(folder.path().join("resumes")));
-        let profiles = Arc::new(ProfileRepository::new(folder.path().join("profiles")));
+        let profiles = Arc::new(ProfileRepository::new(folder.path().join("profile")));
         let imports = Arc::new(
-            ImportService::new(folder.path().join("jobs"), Arc::new(Agent), Arc::new(Agent))
+            ImportService::new(folder.path().join("job-imports"), Arc::new(Agent), Arc::new(Agent))
                 .unwrap(),
         );
         let resume_imports = Arc::new(
-            ResumeImportService::new(folder.path().join("resume-imports"), Arc::new(Agent))
+            ResumeImportService::new(folder.path().join("profile/imports"), Arc::new(Agent))
                 .unwrap(),
         );
         let edits = Arc::new(
             EditJobService::new(
-                folder.path().join("edits"),
+                folder.path().join("resumes/.edit-jobs"),
                 resumes.clone(),
                 Arc::new(Agent),
             )
@@ -181,10 +185,7 @@ impl App {
             .unwrap_err()
     }
     fn process(&self, args: &[&str], input: &str) -> std::process::Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_jobmutt-cli"))
-            .current_dir(self.folder.path())
-            .arg("--data-dir")
-            .arg(self.folder.path())
+        let mut child = cli_at(self.folder.path())
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -211,13 +212,66 @@ impl App {
             changed: Arc::new(|_| {}),
         }
     }
-    fn resume(&self) -> Value {
-        let data: Value =
-            serde_json::from_str(include_str!("../../tests/fixtures/upstream-sample.json"))
-                .unwrap();
-        json!({"version":2,"id":uuid::Uuid::new_v4().to_string(),"name":"CLI resume","createdAt":"2026-11-04T12:00:00.000Z","updatedAt":"2026-11-04T12:00:00.000Z","data":data,
-            "presentation":{"renderer":"pdfkit","template":"classic-serif","version":1}})
+    fn close(mut self) -> tempfile::TempDir {
+        drop(self.server.take());
+        self.folder
     }
+    fn resume(&self) -> Value {
+        resume_fixture()
+    }
+}
+
+fn resume_fixture() -> Value {
+    let data: Value =
+        serde_json::from_str(include_str!("../../tests/fixtures/upstream-sample.json")).unwrap();
+    json!({"version":2,"id":uuid::Uuid::new_v4().to_string(),"name":"CLI resume","createdAt":"2026-11-04T12:00:00.000Z","updatedAt":"2026-11-04T12:00:00.000Z","data":data,
+        "presentation":{"renderer":"pdfkit","template":"classic-serif","version":1}})
+}
+
+fn cli() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_jobmutt-cli"));
+    for name in [
+        "JOBMUTT_DATA_DIR",
+        "JOBMUTT_TEST_IMPORT_DIR",
+        "JOBMUTT_TEST_PROFILE_DIR",
+        "JOBMUTT_TEST_RESUME_DIR",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+    ] {
+        command.env_remove(name);
+    }
+    command
+}
+
+fn cli_at(root: &Path) -> Command {
+    let mut command = cli();
+    command.current_dir(root).arg("--data-dir").arg(root);
+    command
+}
+
+fn cli_result(root: &Path, args: &[&str], payload: Option<Value>) -> Value {
+    let mut command = cli_at(root);
+    command.args(args);
+    if let Some(payload) = payload {
+        let input = tempfile::NamedTempFile::new_in(root).unwrap();
+        serde_json::to_writer(input.as_file(), &payload).unwrap();
+        cli_json(command.arg("--input").arg(input.path()).output().unwrap(), 0)["result"].clone()
+    } else {
+        cli_json(command.output().unwrap(), 0)["result"].clone()
+    }
+}
+
+fn cli_json(output: std::process::Output, code: i32) -> Value {
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "stdout: {}, stderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["ok"], code == 0);
+    response
 }
 
 #[test]
@@ -342,6 +396,10 @@ fn cli_discovers_the_running_app_and_protects_its_private_connection() {
     assert!(app
         .error("list_profiles", json!({}))
         .contains("no longer valid"));
+    assert!(cli_json(app.process(&["profiles", "list"], ""), 1)["error"]
+        .as_str()
+        .unwrap()
+        .contains("no longer valid"));
     std::fs::write(&path, original).unwrap();
     #[cfg(unix)]
     {
@@ -434,7 +492,6 @@ fn cli_help_and_schemas_work_offline_and_errors_are_machine_readable() {
     let schema: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(schema["result"]["defaultData"]["sections"].is_object());
     for args in [
-        vec!["profiles", "list"],
         vec!["unknown"],
         vec!["resumes", "get"],
         vec!["profiles", "list", "extra"],
@@ -449,6 +506,185 @@ fn cli_help_and_schemas_work_offline_and_errors_are_machine_readable() {
         );
     }
     assert!(!isolated.exists());
+}
+
+#[test]
+fn standalone_cli_persists_and_reopens_the_desktop_workspace() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let schema = cli_result(root, &["schema"], None);
+    let profile = json!({
+        "version":1,"id":uuid::Uuid::new_v4().to_string(),"name":"Local career",
+        "createdAt":"2026-11-04T12:00:00.000Z","updatedAt":"2026-11-04T12:00:00.000Z",
+        "sectionOrder":[],"data":schema["defaultData"]
+    });
+    let status = cli_result(root, &["status"], None);
+    assert_eq!(status["connected"], false);
+    assert_eq!(cli_result(root, &["profiles", "list"], None)["profiles"], json!([]));
+    assert_eq!(
+        cli_result(root, &["profiles", "create"], Some(json!({"candidate":profile})))["activeProfileId"],
+        profile["id"]
+    );
+    assert_eq!(cli_result(root, &["profiles", "active"], None), profile);
+    let resume = resume_fixture();
+    let id = resume["id"].as_str().unwrap();
+    assert_eq!(
+        cli_result(root, &["resumes", "create"], Some(json!({"record":resume}))),
+        resume
+    );
+    assert_eq!(cli_result(root, &["resumes", "get", id], None), resume);
+
+    let mut updated = resume.clone();
+    updated["name"] = json!("Updated locally");
+    updated["updatedAt"] = json!("2026-11-04T13:00:00.000Z");
+    assert_eq!(
+        cli_result(root, &["resumes", "save"], Some(json!({"record":updated,"previous":resume}))),
+        updated
+    );
+    assert!(!root.join("cli/connection.json").exists());
+    assert!(!root.join("job-imports").exists());
+    assert!(!root.join("resumes/.edit-jobs").exists());
+
+    let app = App::open(folder);
+    assert_eq!(app.call("open_profile", json!({"id":profile["id"]})), profile);
+    assert_eq!(app.call("open_resume", json!({"id":id})), updated);
+    let mut via_app = updated.clone();
+    via_app["name"] = json!("Updated through IPC");
+    via_app["updatedAt"] = json!("2026-11-04T14:00:00.000Z");
+    let payload = json!({"record":via_app,"previous":updated}).to_string();
+    assert_eq!(
+        cli_json(app.process(&["resumes", "save", "--input", "-"], &payload), 0)["result"],
+        via_app
+    );
+    assert_eq!(app.changes.lock().unwrap().last().unwrap().domain, "resumes");
+    let folder = app.close();
+    assert_eq!(cli_result(folder.path(), &["resumes", "get", id], None), via_app);
+}
+
+#[test]
+fn standalone_cli_migrates_the_existing_resume_and_keeps_its_backup() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let resume = resume_fixture();
+    let id = resume["id"].as_str().unwrap();
+    let mut legacy = resume.clone();
+    legacy["version"] = json!(1);
+    legacy["data"] =
+        serde_json::from_str(include_str!("../../tests/fixtures/legacy-sample.json")).unwrap();
+    let previous_bytes = serde_json::to_vec_pretty(&legacy).unwrap();
+    fs::create_dir(root.join("resumes")).unwrap();
+    fs::write(root.join(format!("resumes/{id}.json")), &previous_bytes).unwrap();
+    assert_eq!(cli_result(root, &["resumes", "get", id], None), legacy);
+    assert_eq!(
+        cli_result(root, &["resumes", "migrate"], Some(json!({"record":resume,"previous":legacy}))),
+        resume
+    );
+    assert_eq!(
+        fs::read(root.join(format!("resumes/backups-v1/{id}.json"))).unwrap(),
+        previous_bytes
+    );
+    assert_eq!(cli_result(root, &["resumes", "get", id], None), resume);
+    assert!(!root.join("cli/connection.json").exists());
+}
+
+#[test]
+fn standalone_cli_serializes_checked_resume_saves() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let resume = resume_fixture();
+    let id = resume["id"].as_str().unwrap();
+    cli_result(root, &["resumes", "create"], Some(json!({"record":resume})));
+    let start_save = |name: &str| {
+        let mut changed = resume.clone();
+        changed["name"] = json!(name);
+        changed["updatedAt"] = json!("2026-11-04T13:00:00.000Z");
+        let input = root.join(format!("{name}.json"));
+        fs::write(&input, json!({"record":changed,"previous":resume}).to_string()).unwrap();
+        cli_at(root)
+            .args(["resumes", "save", "--input"])
+            .arg(input)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let first = start_save("first");
+    let second = start_save("second");
+    let mut records = [first.wait_with_output().unwrap(), second.wait_with_output().unwrap()];
+    records.sort_by_key(|output| output.status.code());
+    let [success, conflict] = records;
+    assert!(cli_json(conflict, 1)["error"]
+        .as_str()
+        .unwrap()
+        .contains("changed elsewhere"));
+    assert_eq!(
+        cli_result(root, &["resumes", "get", id], None),
+        cli_json(success, 0)["result"]
+    );
+}
+
+#[test]
+fn closed_app_ignores_stale_connection_but_rejects_desktop_only_operations() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let connection = root.join("cli/connection.json");
+    fs::create_dir(root.join("cli")).unwrap();
+    fs::write(&connection, b"stale metadata").unwrap();
+    let id = "00000000-0000-4000-8000-000000000001";
+    assert_eq!(cli_result(root, &["jobs", "list"], None)["jobs"], json!([]));
+    for (args, reason) in [
+        (vec!["resumes", "check", id], "desktop webview"),
+        (vec!["edits", "retry", id, id], "background worker"),
+    ] {
+        let result = cli_json(cli_at(root).args(args).output().unwrap(), 1);
+        let error = result["error"].as_str().unwrap();
+        assert!(error.contains("Open the JobMutt desktop app"));
+        assert!(error.contains(reason));
+    }
+    assert_eq!(fs::read(connection).unwrap(), b"stale metadata");
+    assert!(!root.join("resumes").exists());
+}
+
+#[test]
+fn standalone_never_opens_stores_during_desktop_startup_without_a_listener() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let owner = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(root.join(".workspace.lock"))
+        .unwrap();
+    owner.lock_shared().unwrap();
+    let output = cli_at(root).args(["jobs", "list"]).output().unwrap();
+    assert!(cli_json(output, 1)["error"]
+        .as_str()
+        .unwrap()
+        .contains("workspace is in use"));
+    assert!(!root.join("job-imports").exists());
+    owner.unlock().unwrap();
+    assert_eq!(cli_result(root, &["jobs", "list"], None)["jobs"], json!([]));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn standalone_resolves_the_normal_linux_data_path_without_an_override() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let profiles = ProfileRepository::new(root.join("com.jobmutt.app/profile"));
+    let schema = cli_result(root, &["schema"], None);
+    let profile = json!({
+        "version":1,"id":uuid::Uuid::new_v4().to_string(),"name":"Default workspace",
+        "createdAt":"2026-11-04T12:00:00.000Z","updatedAt":"2026-11-04T12:00:00.000Z",
+        "sectionOrder":[],"data":schema["defaultData"]
+    });
+    profiles.create(serde_json::from_value(profile.clone()).unwrap()).unwrap();
+    let output = cli()
+        .env("XDG_DATA_HOME", root)
+        .args(["profiles", "active"])
+        .output()
+        .unwrap();
+    assert_eq!(cli_json(output, 0)["result"], profile);
+    assert!(!root.join("com.jobmutt.app/cli/connection.json").exists());
 }
 
 #[test]
@@ -734,4 +970,22 @@ fn cli_shares_job_sources_background_imports_and_edit_history_with_the_app() {
         app.call("open_resume", json!({"id":resume["id"]}))["data"],
         resume["data"]
     );
+
+    let folder = app.close();
+    let root = folder.path();
+    assert!(!root.join("cli/connection.json").exists());
+    assert_eq!(
+        cli_result(root, &["jobs", "get", job["id"].as_str().unwrap()], None),
+        *job
+    );
+    assert_eq!(
+        cli_result(
+            root,
+            &["imports", "source", run["id"].as_str().unwrap(), run["source"]["id"].as_str().unwrap()],
+            None,
+        ),
+        source
+    );
+    assert_eq!(cli_result(root, &["resume-imports", "list"], None), extracted);
+    assert_eq!(cli_result(root, &["edits", "list"], None)[0], undone);
 }

@@ -62,7 +62,7 @@ For isolated development runs, debug builds accept an absolute `JOBMUTT_TEST_RES
 
 ## Local CLI for agents
 
-Install the command, then open the updated desktop app:
+Install the command and run it from a shell. You don't need to open the desktop app to use the local workspace:
 
 ```bash
 npm run cli:install
@@ -75,7 +75,7 @@ jobmutt jobs list
 
 The installer builds a release executable and installs `jobmutt` into `~/.local/bin` on Linux/macOS, or `%LOCALAPPDATA%\Programs\JobMutt\bin` on Windows. If that directory is outside PATH, the installer prints its location. For a development build, use `npm run cli:install -- --debug`. You can also run commands from the checkout using `npm run cli -- profiles list`.
 
-The CLI automatically discovers the running app over a private local IPC socket (a named pipe on Windows). It shares the app's repositories and background workers. Workspace commands require the desktop app to remain open; `--help`, `commands`, and `schema` work without it. App restarts are discovered automatically. The browser preview has separate storage and does not accept CLI commands.
+With the app closed, the CLI opens the same local stores directly and exits when the command finishes. It doesn't start the app or a background JobMutt process. When the app owns the workspace, the CLI automatically uses its private local IPC socket (a named pipe on Windows) so its workers and open views share the same state. If the workspace is busy and the app isn't accepting connections, retry rather than pointing the CLI at a different workspace. The browser preview has separate storage and does not accept CLI commands. `jobmutt status` succeeds in either mode; `connected` reports whether the CLI reached the desktop app.
 
 Every data command writes one JSON object to stdout: `{ "ok": true, "result": ... }`, or `{ "ok": false, "error": "..." }` with exit code 1. Add `--pretty` for readable JSON. Use `jobmutt commands` to discover every command, its machine operation name, and JSON input schema. `jobmutt schema` returns the canonical resume/profile data schema, empty data template, and record envelopes.
 
@@ -110,7 +110,9 @@ Available command groups cover the entire workspace:
 - `resume-imports`: capabilities, list, submit, cancel. Extraction results are drafts until saved with `profiles create`.
 - `edits`: list, submit, cancel, retry, undo; `connection` checks the existing Codex connection.
 
-Direct profile/resume writes require no model connection. Generated imports/edits run in the app's workers and use the existing provider connection. Choose models and thinking levels from the corresponding `capabilities` command. New records and submissions need UUID identities. Job commands take job IDs; import commands take import IDs. All writes retain canonical validation and conflict checks. Open resume views and clean Profile forms refresh after direct CLI changes; unsaved Profile drafts are kept and show a reload notice.
+Direct profile and resume reads and writes (including migration and deletion), saved jobs, import history and sources, edit history, cancellation, and checked undo work with the app closed. `connection` and both `capabilities` commands can check the installed Codex CLI without opening JobMutt. Help, command discovery, and schemas need neither app nor saved data.
+
+Open the desktop app for `resumes from-profile`, `resumes check`, `resumes preview`, and `resumes export`: the app's webview provides the canonical conversion and rendering. Import and edit `submit` and `retry` commands also need the app open because its workers continue processing after the command returns. Choose models and thinking levels from the corresponding `capabilities` command. New records and submissions need UUID identities. Job commands take job IDs; import commands take import IDs. All writes retain canonical validation and conflict checks. With the app open, resume views and clean Profile forms refresh after direct CLI changes; unsaved Profile drafts are kept and show a reload notice.
 
 To create and finish a resume through the CLI:
 
@@ -129,7 +131,7 @@ Export blocks failed checks and writes atomically. Existing files are protected 
 
 The installer also installs the maintained [JobMutt CLI skill](skills/jobmutt-cli/SKILL.md) into the shared local skills directory and refreshes an existing Codex-specific installation. It includes the full content-to-reviewed-PDF workflow.
 
-The app manages `cli/connection.json` inside its application-local data directory. Local access credentials are discovered by the CLI automatically, kept owner-only on Unix, and replaced at every app launch. The bridge opens no network port. `JOBMUTT_DATA_DIR` selects an absolute isolated data root for both the app and CLI; alternatively pass `--data-dir <absolute-path>` to the CLI when connecting to an isolated app. Existing debug-only per-store test overrides still apply to the desktop app.
+The app manages `cli/connection.json` inside its application-local data directory. Local access credentials are discovered by the CLI automatically, kept owner-only on Unix, and replaced at every app launch. The bridge opens no network port. `JOBMUTT_DATA_DIR` selects an absolute data root for both the app and CLI; `--data-dir <absolute-path>` overrides it for a single CLI invocation. Without either override the CLI uses the normal desktop data root. Existing debug-only per-store test overrides apply to both when set in their environments.
 
 CLI integration tests use isolated local data and fixture providers:
 

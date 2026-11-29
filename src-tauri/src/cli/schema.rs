@@ -55,7 +55,7 @@ pub fn definitions() -> Vec<CommandDefinition> {
     let empty = object(json!({}), &[]);
     add(
         "status",
-        "Check the connection to the running JobMutt desktop app.",
+        "Report the CLI version and whether it is connected to the desktop app.",
         empty.clone(),
         true,
         false,
@@ -73,9 +73,9 @@ pub fn definitions() -> Vec<CommandDefinition> {
     );
     add("open_resume", "Read a full resume, including all content and presentation settings. Keep this record as previous when saving/deleting.", by_id.clone(), true, false);
     add("create_resume", "Create a complete version 2 resume. An omitted presentation defaults to the reference classic-serif template. Repeating the identical record is safe; an existing different record is never overwritten.", object(json!({"record":record_schema(false)}), &["record"]), false, false);
-    add("resume_from_profile", "Create an independent resume from a saved profile using the same conversion as the app. Private notes and cover letters are excluded. Supply id to reconcile a retry; the CLI generates one when omitted. Optional name and format (a4 or letter).", object(json!({"id":id,"profileId":id,"name":{"type":"string","minLength":1,"maxLength":100},"format":{"enum":["a4","letter"]}}), &["id","profileId"]), false, false);
-    add("check_resume", "Render a saved resume and check extracted text, page bounds, and blank pages. Returns a report; exit 2 means checks failed. Factual accuracy and visual approval still require review.", by_id.clone(), true, false);
-    add("preview_resume", "Render a saved resume into a new output directory containing resume.pdf, a PNG for every page, and report.json. Inspect the images before approving the document. Exit 2 means checks failed; artifacts remain available for diagnosis.", object(json!({"id":id,"output":{"type":"string","minLength":1}}), &["id","output"]), false, false);
+    add("resume_from_profile", "Create an independent resume from a saved profile using the desktop app's conversion. Requires the app. Private notes and cover letters are excluded. Supply id to reconcile a retry; the CLI generates one when omitted. Optional name and format (a4 or letter).", object(json!({"id":id,"profileId":id,"name":{"type":"string","minLength":1,"maxLength":100},"format":{"enum":["a4","letter"]}}), &["id","profileId"]), false, false);
+    add("check_resume", "Render a saved resume in the desktop app and check extracted text, page bounds, and blank pages. Returns a report; exit 2 means checks failed. Factual accuracy and visual approval still require review.", by_id.clone(), true, false);
+    add("preview_resume", "Use the desktop app to render a saved resume into a new output directory containing resume.pdf, a PNG for every page, and report.json. Inspect the images before approving the document. Exit 2 means checks failed; artifacts remain available for diagnosis.", object(json!({"id":id,"output":{"type":"string","minLength":1}}), &["id","output"]), false, false);
     add("export_resume", "Export the saved resume through the app's renderer to an output PDF file after document checks pass. Existing files are protected unless overwrite is true. Returns the saved revision and SHA-256 digest.", object(json!({"id":id,"output":{"type":"string","minLength":1},"overwrite":{"type":"boolean"}}), &["id","output"]), false, false);
     add("save_resume", "Change any content, name, or styling in a resume. Supply the exact previously read record to detect concurrent edits. Advance updatedAt and preserve id/createdAt.", object(json!({"record":record_schema(false),"previous":{"type":"object"}}), &["record","previous"]), false, false);
     add("migrate_resume", "Save a legacy version 1 resume as version 2. Read get_workspace_schema, convert experience descriptions to bullets, and provide the exact previous record. Keeps a legacy backup.", object(json!({"record":record_schema(false),"previous":{"type":"object"}}), &["record","previous"]), false, false);
@@ -107,7 +107,7 @@ pub fn definitions() -> Vec<CommandDefinition> {
     add("delete_profile", "Delete a profile only if it still equals previous. If active, the next remaining profile becomes active.", object(json!({"previous":record_schema(true)}), &["previous"]), false, false);
     add("list_jobs", "Read all saved job opportunities with full details and requirement analyses, plus import summaries and storage warnings.", empty.clone(), true, false);
     add("open_job", "Read a saved job opportunity by job identity, including its archived source references and full requirements.", by_id.clone(), true, false);
-    add("import_capabilities", "Check the app's job import connection and available models/thinking levels before submitting an import.", empty.clone(), true, true);
+    add("import_capabilities", "Check the JobMutt import connection and available models/thinking levels before submitting an import.", empty.clone(), true, true);
     add(
         "list_imports",
         "Read job opportunities and all job import summaries.",
@@ -161,7 +161,7 @@ pub fn definitions() -> Vec<CommandDefinition> {
     );
     add(
         "codex_connection",
-        "Read the app's Codex connection status.",
+        "Read the local Codex connection status.",
         empty.clone(),
         true,
         true,

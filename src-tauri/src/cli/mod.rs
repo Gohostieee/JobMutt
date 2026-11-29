@@ -3,6 +3,7 @@ pub mod bridge;
 pub mod documents;
 mod schema;
 mod workflow;
+pub(crate) mod workspace;
 
 use serde_json::{json, Value};
 use std::{
@@ -80,7 +81,7 @@ pub fn data_dir() -> Result<PathBuf, String> {
 }
 
 fn help(group: &[String]) -> String {
-    let mut help = String::from("JobMutt CLI — access the running desktop workspace\n\nUsage: jobmutt <command> [arguments] [options]\n\n");
+    let mut help = String::from("JobMutt CLI — access your local workspace\n\nUsage: jobmutt <command> [arguments] [options]\n\n");
     let prefix = group.join(" ");
     for (command, operation, positional) in COMMANDS {
         if !prefix.is_empty() && !command.starts_with(&prefix) {
@@ -98,7 +99,7 @@ fn help(group: &[String]) -> String {
             help.push_str(&format!("      {}\n", definition.description));
         }
     }
-    help.push_str("\n  commands                  List all commands and JSON input schemas\n  call <operation>          Call an operation using its machine name\n\nOptions:\n  --input <file|->          Read a JSON argument object from a file or stdin\n  --json <object>           Supply JSON arguments inline\n  --name <name>             Name a resume created from a profile\n  --format <a4|letter>      Choose the new resume page format\n  --id <uuid>              Set the identity for retry-safe creation\n  --output <path>          Choose an export file or new preview directory\n  --overwrite              Replace an existing export file\n  --pretty                  Pretty-print JSON output\n  --data-dir <absolute>     Connect to an isolated app data directory\n  --help, -h                Show help (also works after a command group)\n  --version, -V             Show version\n\nWorkspace commands require the desktop app to be open. Commands and schema work offline.\nSuccess: {\"ok\":true,\"result\":...}; failure: {\"ok\":false,\"error\":...} and exit code 1.\nRead a profile/resume first and include its exact snapshot as previous when saving or deleting.\n");
+    help.push_str("\n  commands                  List all commands and JSON input schemas\n  call <operation>          Call an operation using its machine name\n\nOptions:\n  --input <file|->          Read a JSON argument object from a file or stdin\n  --json <object>           Supply JSON arguments inline\n  --name <name>             Name a resume created from a profile\n  --format <a4|letter>      Choose the new resume page format\n  --id <uuid>              Set the identity for retry-safe creation\n  --output <path>          Choose an export file or new preview directory\n  --overwrite              Replace an existing export file\n  --pretty                  Pretty-print JSON output\n  --data-dir <absolute>     Select an isolated JobMutt data directory\n  --help, -h                Show help (also works after a command group)\n  --version, -V             Show version\n\nLocal commands work with the app closed. Profile-to-resume conversion, document rendering, and submitting or retrying background work still require the desktop app.\nSuccess: {\"ok\":true,\"result\":...}; failure: {\"ok\":false,\"error\":...} and exit code 1.\nRead a profile/resume first and include its exact snapshot as previous when saving or deleting.\n");
     help
 }
 
@@ -274,7 +275,7 @@ pub fn run(
             if !root.is_absolute() {
                 return Err("--data-dir must be an absolute path.".into());
             }
-            tauri::async_runtime::block_on(bridge::call(&root, operation, arguments))?
+            workspace::execute(&root, operation, arguments)?
         };
         check_failed = ["check_resume", "preview_resume"].contains(&operation) && result["passed"] == false;
         Ok(Some(format_json(

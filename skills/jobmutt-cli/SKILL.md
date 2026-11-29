@@ -5,13 +5,13 @@ description: "Create, tailor, check, preview, and export resumes through the loc
 
 # JobMutt CLI
 
-Use the installed `jobmutt` command from any working directory. The updated desktop app owns the workspace and must be running for data commands. The CLI discovers it automatically through local IPC; connection details stay managed by the app.
+Use the installed `jobmutt` command from any working directory. Local reads and writes use the same workspace with the desktop app closed. When the app is open, the CLI connects to it automatically through local IPC. Open the app for `resumes from-profile`, document rendering (`check`, `preview`, `export`), and submissions or retries that run in its background workers.
 
 For creating, tailoring, or finishing a resume, follow [the resume workflow](references/resumes.md). It covers source facts, independent creation, document checks, page-image review, and the final PDF. A successful save establishes a valid record; completion also requires reviewing the exported document.
 
 ## Discover and navigate
 
-Start with `jobmutt status`, then use the relevant group's help. If the command is outside PATH, check `~/.local/bin/jobmutt`. An unavailable-app error identifies a connection problem, not an empty library. Help, command discovery, and schemas remain usable offline.
+Start with `jobmutt status`, then use the relevant group's help. If the command is outside PATH, check `~/.local/bin/jobmutt`. A status of `connected: false` means local commands can run directly; it doesn't mean the workspace is unavailable. Help, command discovery, and schemas work without workspace access.
 
 ```bash
 jobmutt --help
@@ -38,7 +38,7 @@ Use the selected job's `importId` for import commands and its `id` for job comma
 
 ## Create and change records
 
-Perform requested writes through the CLI so the app's validation, workers, and view refresh remain authoritative.
+Perform requested writes through the CLI to retain the workspace's validation and conflict checks. When the app is open, its views receive the change notifications.
 
 1. Read the full target record and retain its exact `.result` as `previous`.
 2. Make a separate copy for the requested changes. Preserve other fields, including presentation metadata, IDs, and `createdAt`; advance `updatedAt` using a UTC ISO timestamp ending in `Z`.
@@ -53,10 +53,10 @@ After a timeout or uncertain acknowledgment, inspect the saved record/run before
 
 ## Imports and generated edits
 
-Direct saves apply edits without calling another model. For provider-backed work, check `connection` and the relevant `imports capabilities` or `resume-imports capabilities`; use actual supported model/effort values and respect the user's selection. Submission commands take `{ "request": ... }`; discover their current nested input schemas before constructing a request.
+Direct saves apply edits without calling another model. For provider-backed work, check `connection` and the relevant `imports capabilities` or `resume-imports capabilities`; use actual supported model/effort values and respect the user's selection. Open the desktop app before submitting or retrying a run. Submission commands take `{ "request": ... }`; discover their current nested input schemas before constructing a request.
 
 An accepted submission is queued work, not a finished result. Follow its run until a terminal status, then inspect errors/warnings and the saved result. Use `imports get <id>` for job import activity, or select the matching ID from `resume-imports list` / `edits list`. To retrieve incremental import activity, use `jobmutt call read_import --json '{"id":"<import-id>","after":10}'` with the last observed sequence.
 
 A completed resume extraction returns a **profile draft** in the run's `result`. Saving it requires a separate `profiles create` with that result as `candidate`. Generated resume edits save through the app worker; `edits undo <edit-id>` performs checked undo when requested.
 
-Use the default workspace unless the user selects another one. For an isolated running app, `--data-dir <absolute-path>` or `JOBMUTT_DATA_DIR` selects the corresponding data root.
+Use the default workspace unless the user selects another one. `--data-dir <absolute-path>` or `JOBMUTT_DATA_DIR` selects an alternate data root; use the same root when opening the desktop app.

@@ -1,4 +1,4 @@
-//! Shared command boundary used by the desktop app's local CLI bridge.
+//! Shared command boundary for standalone execution and the desktop app's local CLI bridge.
 use super::schema;
 use crate::{
     codex::Generator,
@@ -56,6 +56,9 @@ fn value(result: impl Serialize) -> Result<Value, String> {
 fn service<T>(service: &Result<Arc<T>, String>) -> Result<&T, String> {
     service.as_ref().map(Arc::as_ref).map_err(Clone::clone)
 }
+pub(super) fn status(connected: bool) -> Value {
+    json!({"connected":connected,"version":env!("CARGO_PKG_VERSION")})
+}
 pub(super) fn validate_resume(record: &ResumeRecord) -> Result<(), String> {
     if record.name.encode_utf16().count() > 100 || record.name.trim() != record.name {
         return Err("Use a trimmed resume name between 1 and 100 characters.".into());
@@ -97,7 +100,7 @@ impl Api {
         let w = &self.workspace;
         let result = match name {
             "get_workspace_schema" => schema::workspace_schema(),
-            "status" => Ok(json!({"connected":true,"version":env!("CARGO_PKG_VERSION")})),
+            "status" => Ok(status(true)),
             "list_resumes" => value(w.resumes.list()?),
             "open_resume" => value(w.resumes.open(&argument::<String>(&arguments, "id")?)?),
             "resume_from_profile" => super::workflow::from_profile(&w.resumes, &w.profiles, w.documents.as_ref(), &arguments),

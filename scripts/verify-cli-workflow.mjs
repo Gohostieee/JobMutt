@@ -35,7 +35,7 @@ try {
   while (true) {
     if (spawnError) throw spawnError;
     if (app.exitCode !== null) throw new Error(`Verification app exited: ${app.exitCode}`);
-    try { await command(["status"]); break; } catch (error) {
+    try { assert.equal((await command(["status"])).connected, true); break; } catch (error) {
       if (Date.now() > deadline) throw error;
       await new Promise((resolve) => setTimeout(resolve, 150));
     }

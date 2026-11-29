@@ -7,7 +7,7 @@ use interprocess::local_socket::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File, OpenOptions, TryLockError},
     io::Write,
     path::{Path, PathBuf},
     sync::Arc,
@@ -109,36 +109,78 @@ pub struct AppBridge {
     cancel: CancellationToken,
     connection_path: PathBuf,
     session: String,
-    owner: File,
+    _owner: WorkspaceLock,
+}
+
+fn lock_dir(data_dir: &Path) -> Result<PathBuf, String> {
+    let root = data_dir.join("cli");
+    if fs::symlink_metadata(&root).is_ok_and(|metadata| !metadata.file_type().is_dir()) {
+        return Err("CLI settings must be stored in a regular directory.".into());
+    }
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(root)
+}
+
+pub(crate) struct WorkspaceLock(File);
+
+impl Drop for WorkspaceLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock_file(root: &Path, name: &str) -> Result<File, String> {
+    let path = root.join(name);
+    if fs::symlink_metadata(&path).is_ok_and(|metadata| !metadata.file_type().is_file()) {
+        return Err("The CLI workspace locks must be regular files.".into());
+    }
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|error| error.to_string())
+}
+
+fn try_exclusive(root: &Path, name: &str) -> Result<Option<WorkspaceLock>, String> {
+    let file = lock_file(root, name)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(WorkspaceLock(file))),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(error.to_string()),
+    }
+}
+
+pub(crate) fn desktop_access(data_dir: &Path) -> Result<WorkspaceLock, String> {
+    fs::create_dir_all(data_dir).map_err(|error| error.to_string())?;
+    let file = lock_file(data_dir, ".workspace.lock")?;
+    file.lock_shared().map_err(|error| error.to_string())?;
+    Ok(WorkspaceLock(file))
+}
+
+pub(crate) fn try_standalone(
+    data_dir: &Path,
+) -> Result<Option<(WorkspaceLock, WorkspaceLock)>, String> {
+    fs::create_dir_all(data_dir).map_err(|error| error.to_string())?;
+    let Some(workspace) = try_exclusive(data_dir, ".workspace.lock")? else {
+        return Ok(None);
+    };
+    Ok(try_exclusive(&lock_dir(data_dir)?, "owner.lock")?.map(|owner| (owner, workspace)))
 }
 
 impl AppBridge {
     pub fn start(data_dir: &Path, workspace: Workspace) -> Result<Self, String> {
-        let root = data_dir.join("cli");
-        if fs::symlink_metadata(&root).is_ok_and(|metadata| !metadata.file_type().is_dir()) {
-            return Err("CLI settings must be stored in a regular directory.".into());
-        }
-        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
-                .map_err(|error| error.to_string())?;
-        }
-        let owner_path = root.join("owner.lock");
-        if fs::symlink_metadata(&owner_path).is_ok_and(|metadata| !metadata.file_type().is_file()) {
-            return Err("The CLI owner lock must be a regular file.".into());
-        }
-        let owner = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(owner_path)
-            .map_err(|error| error.to_string())?;
-        owner.try_lock().map_err(|_| {
-            "Another JobMutt app owns this CLI workspace. Use its window or close it first."
-        })?;
+        let root = lock_dir(data_dir)?;
+        let owner = try_exclusive(&root, "owner.lock")?.ok_or(
+            "Another JobMutt app owns this CLI workspace. Use its window or close it first.",
+        )?;
         let session = uuid::Uuid::new_v4().simple().to_string();
         let namespaced = GenericNamespaced::is_supported();
         let endpoint = if namespaced {
@@ -206,7 +248,7 @@ impl AppBridge {
             cancel,
             connection_path,
             session,
-            owner,
+            _owner: owner,
         })
     }
 }
@@ -219,46 +261,65 @@ impl Drop for AppBridge {
         {
             let _ = fs::remove_file(&self.connection_path);
         }
-        // Forked children can retain this descriptor until exec; release the shared lock now.
-        let _ = self.owner.unlock();
+    }
+}
+
+pub(crate) struct Client {
+    stream: Stream,
+    token: String,
+}
+
+pub(crate) async fn connect(data_dir: &Path) -> Result<Client, String> {
+    let connection = read_connection(&data_dir.join("cli/connection.json"))?;
+    let stream = tokio::time::timeout(
+        Duration::from_millis(500),
+        Stream::connect(socket_name(&connection)?),
+    )
+    .await
+    .map_err(|_| "Timed out connecting to the JobMutt desktop app.")?
+    .map_err(|_| "JobMutt is not accepting CLI connections. Open or restart the desktop app.")?;
+    Ok(Client {
+        stream,
+        token: connection.token,
+    })
+}
+
+impl Client {
+    pub(crate) async fn call(self, operation: &str, arguments: Value) -> Result<Value, String> {
+        let request = Request {
+            token: self.token,
+            operation: operation.into(),
+            arguments,
+        };
+        let mut bytes = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
+        bytes.push(b'\n');
+        if bytes.len() as u64 > MAX_INPUT {
+            return Err("CLI input exceeds 16 MiB.".into());
+        }
+        let exchange = async {
+            (&self.stream).write_all(&bytes).await.map_err(|_| {
+                "The CLI request could not be sent. Check saved state before retrying.".to_owned()
+            })?;
+            let bytes = read_line(&self.stream, MAX_RESPONSE).await?;
+            let response: Value = serde_json::from_slice(&bytes)
+                .map_err(|_| "Invalid response from JobMutt.".to_owned())?;
+            if response["ok"] == true {
+                Ok(response["result"].clone())
+            } else {
+                Err(response["error"]
+                    .as_str()
+                    .unwrap_or("The CLI operation failed.")
+                    .to_owned())
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(330), exchange)
+            .await
+            .map_err(|_| {
+                "The CLI request timed out. Check saved state before retrying.".to_owned()
+            })?
     }
 }
 
 pub async fn call(data_dir: &Path, operation: &str, arguments: Value) -> Result<Value, String> {
-    let connection = read_connection(&data_dir.join("cli/connection.json"))?;
-    let request = Request {
-        token: connection.token.clone(),
-        operation: operation.into(),
-        arguments,
-    };
-    let mut bytes = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-    bytes.push(b'\n');
-    if bytes.len() as u64 > MAX_INPUT {
-        return Err("CLI input exceeds 16 MiB.".into());
-    }
-    let exchange = async {
-        let stream = Stream::connect(socket_name(&connection)?)
-            .await
-            .map_err(|_| {
-                "JobMutt is not accepting CLI connections. Open or restart the desktop app."
-                    .to_owned()
-            })?;
-        (&stream).write_all(&bytes).await.map_err(|_| {
-            "The CLI request could not be sent. Check saved state before retrying.".to_owned()
-        })?;
-        let bytes = read_line(&stream, MAX_RESPONSE).await?;
-        let response: Value = serde_json::from_slice(&bytes)
-            .map_err(|_| "Invalid response from JobMutt.".to_owned())?;
-        if response["ok"] == true {
-            Ok(response["result"].clone())
-        } else {
-            Err(response["error"]
-                .as_str()
-                .unwrap_or("The CLI operation failed.")
-                .to_owned())
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(330), exchange)
-        .await
-        .map_err(|_| "The CLI request timed out. Check saved state before retrying.".to_owned())?
+    connect(data_dir).await?.call(operation, arguments).await
 }
