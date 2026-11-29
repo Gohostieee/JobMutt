@@ -5,7 +5,11 @@ import re
 import tempfile
 from pathlib import Path
 
-from update import ASSET, PLATFORM, REPO, gh, installed_version, manifest_entry, run, verify, version
+from update import ASSET, PLATFORM, REPO, installed_version, manifest_entry, run, verify, version
+
+
+def gh(*args, timeout=60):
+    return run("gh", "release", *args, "--repo", f"github.com/{REPO}", timeout=timeout)
 
 
 def api(path, *args):

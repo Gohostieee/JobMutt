@@ -1,5 +1,6 @@
 import base64
 import json
+import io
 import os
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ class ReleaseTest(unittest.TestCase):
         subprocess.run([self.tauri, "signer", "generate", "--ci", "-w", self.key], check=True, capture_output=True)
         pubkey = base64.b64decode(self.key.with_suffix(".pub").read_bytes()).decode().splitlines()[1]
         for ctx in [patch.object(update, "PUBLIC_KEY", pubkey), patch.dict(os.environ, {"HOME": str(self.home)}),
-                    patch.object(update, "gh", self.github)]:
+                    patch.object(update, "download", self.github)]:
             ctx.start()
             self.addCleanup(ctx.stop)
 
@@ -34,17 +35,17 @@ class ReleaseTest(unittest.TestCase):
                        check=True, capture_output=True, env={**os.environ, "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": ""})
         self.sig = asset.with_suffix(".sig").read_text()
 
-    def github(self, action, *args, **_):
-        if action == "view":
-            return f"v{self.number}\n".encode()
-        tag, _, pattern, _, stage = args
-        self.assertEqual(tag, f"v{self.number}")
+    def github(self, url, path, limit):
+        pattern = path.name
+        tag = f"v{self.number}"
         if pattern == "latest.json":
-            (stage / pattern).write_text(json.dumps({"version": self.number, "platforms": {update.PLATFORM: {
+            self.assertEqual(url, update.CHANNEL + "/latest/download/latest.json")
+            path.write_text(json.dumps({"version": self.number, "platforms": {update.PLATFORM: {
                 "signature": self.sig, "url": f"https://github.com/{update.REPO}/releases/download/{tag}/{update.ASSET}"}}}))
         else:
+            self.assertEqual(url, f"{update.CHANNEL}/download/{tag}/{update.ASSET}")
             self.assertEqual(pattern, update.ASSET)
-            shutil.copyfile(self.home / pattern, stage / pattern)
+            shutil.copyfile(self.home / pattern, path)
 
     def test_install_check_update_without_interrupting_work(self):
         self.release("0.2.0")
@@ -73,7 +74,7 @@ class ReleaseTest(unittest.TestCase):
         (self.home / update.ASSET).write_bytes(b"damaged")
         with self.assertRaises(subprocess.CalledProcessError):
             update.update("update", False)
-        with patch.object(update, "gh", side_effect=OSError("offline")), self.assertRaises(OSError):
+        with patch.object(update, "download", side_effect=OSError("offline")), self.assertRaises(OSError):
             update.update("update", False)
         self.assertEqual(update.installed_version(self.binary), "0.2.0")
 
@@ -93,6 +94,19 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(service.read_text(), update.SERVICE)
         self.assertIn("/usr/bin/python3 -I", service.read_text())
         self.assertEqual((self.binary.parent / "update.py").read_bytes(), Path(update.__file__).read_bytes())
+
+class TransportTest(unittest.TestCase):
+    def test_anonymous_transport_rejects_untrusted_redirects_and_oversize(self):
+        redirect = update.GitHubRedirect()
+        for url in ("http://github.com/release", "https://example.com/release", "https://github.com:444/release"):
+            with self.assertRaises(ValueError):
+                redirect.redirect_request(None, None, 302, "", {}, url)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(update.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(b"too big")
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                update.download(update.CHANNEL + "/latest/download/latest.json", Path(tmp) / "oversize", 2)
+            request = opener.return_value.open.call_args.args[0]
+            self.assertNotIn("Authorization", request.headers)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ import argparse
 import base64
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import platform
@@ -10,9 +11,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 REPO = "Gohostieee/JobMutt"
+CHANNEL = f"https://github.com/{REPO}/releases"
 ASSET = "JobMutt-linux-x86_64"
 PLATFORM = "linux-x86_64-native"
 PUBLIC_KEY = "RWQx9T81YvR4dgSWh6tqO404vmFDnxlq4N52OSTbuI/W99CF9uzvOLZ5"
@@ -48,8 +52,24 @@ def run(*args, timeout=60):
     return subprocess.run(args, check=True, stdout=subprocess.PIPE, timeout=timeout).stdout
 
 
-def gh(*args, timeout=60):
-    return run("gh", "release", *args, "--repo", f"github.com/{REPO}", timeout=timeout)
+class GitHubRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        dest = urllib.parse.urlsplit(newurl)
+        if dest.scheme != "https" or dest.netloc not in {
+                "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}:
+            raise ValueError("Unexpected release redirect; nothing installed")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def download(url, path, limit):
+    request = urllib.request.Request(url, headers={"User-Agent": "JobMutt-release"})
+    with urllib.request.build_opener(GitHubRedirect()).open(request, timeout=60) as response, path.open("xb") as dst:
+        size = 0
+        while chunk := response.read(1024 * 1024):
+            size += len(chunk)
+            if size > limit:
+                raise ValueError("Release download exceeded its size limit")
+            dst.write(chunk)
 
 
 def manifest_entry(manifest, tag):
@@ -126,19 +146,19 @@ def update(mode, no_timer):
         current = installed_version(binary) if binary.exists() else None
         if current is None and mode != "install":
             raise ValueError("No release installed; run the bootstrap installer")
-        tag = gh("view", "--json", "tagName", "--jq", ".tagName").decode().strip()
-        version(tag.removeprefix("v"))
         with tempfile.TemporaryDirectory(dir=root, prefix=".staging-") as tmp:
             stage = Path(tmp)
-            gh("download", tag, "--pattern", "latest.json", "--dir", stage)
-            number, signature = manifest_entry(json.loads((stage / "latest.json").read_bytes()), tag)
+            download(f"{CHANNEL}/latest/download/latest.json", stage / "latest.json", 128 * 1024)
+            manifest = json.loads((stage / "latest.json").read_bytes())
+            tag = f"v{manifest['version']}"
+            number, signature = manifest_entry(manifest, tag)
             if current is not None and version(current) >= version(number):
                 print(f"Installed {current}; no newer release.")
             elif mode == "check":
                 print(f"{number} is available (installed: {current}).")
             else:
-                gh("download", tag, "--pattern", ASSET, "--dir", stage, timeout=300)
                 pending = stage / ASSET
+                download(f"{CHANNEL}/download/{tag}/{ASSET}", pending, 256 * 1024 * 1024)
                 verify(pending, signature, number)
                 pending.chmod(0o755)
                 if installed_version(pending) != number:
@@ -150,11 +170,15 @@ def update(mode, no_timer):
                 cli.symlink_to(binary.name)
             manager = root / "update.py"
             source = Path(__file__).read_bytes()
-            if manager.is_symlink() or manager.exists() and manager.read_bytes() != source:
+            if manager.is_symlink():
                 raise ValueError(f"Not replacing an unrecognized installer: move {manager} aside first")
-            if not manager.exists():
-                with manager.open("xb") as f:
+            previous = manager.read_bytes() if manager.exists() else None
+            if previous != source:
+                if previous is not None and hashlib.sha256(previous).hexdigest() != "d201b64a341a2db80d8b287c4317bf1377ad1a4cf59c692655e73693a8b35554":
+                    raise ValueError(f"Not replacing an unrecognized installer: move {manager} aside first")
+                with tempfile.NamedTemporaryFile(dir=root, delete=False) as f:
                     f.write(source)
+                os.replace(f.name, manager)
             if not no_timer:
                 enable_timer()
             print(f"Desktop: {binary}\nCLI: {cli}")
@@ -167,5 +191,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         update(args.mode, args.no_timer)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException, subprocess.SubprocessError) as exc:
         sys.exit(f"JobMutt release operation failed: {exc}")

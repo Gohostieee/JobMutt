@@ -15,9 +15,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from publish import api, publish
+from publish import api, gh, publish
 from sandbox import build
-from update import ASSET, REPO, gh, run, verify, version
+from update import ASSET, REPO, run, verify, version
 
 REMOTE = f"https://github.com/{REPO}.git"
 FILES = ("maintainer.py", "publish.py", "sandbox.py", "build.sh", "test-build.sh", "smoke.sh", "update.py")
