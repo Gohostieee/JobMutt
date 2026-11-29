@@ -13,6 +13,8 @@ from update import ASSET, run
 
 
 def tools():
+    if run("rustc", "--version").decode().split()[1] != "1.99.1" or run("node", "--version").strip() != b"v26.13.1":
+        raise ValueError("Select the reviewed Rust 1.99.1 and Node 26.13.1 toolchains for publishing")
     rust = Path(run("rustc", "--print", "sysroot").decode().strip()).resolve()
     if rust.parent != (Path.home() / ".rustup/toolchains").resolve() and rust != Path("/usr"):
         raise ValueError("Expected a distro or rustup toolchain; refusing to mount an arbitrary directory")
